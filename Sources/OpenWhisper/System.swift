@@ -32,8 +32,36 @@ enum Permissions {
         Demo.isOn ? .authorized : AVCaptureDevice.authorizationStatus(for: .audio)
     }
 
+    enum MicrophoneAnswer {
+        case granted
+        case refused
+        /// The request never reached the user. Carries the explanation.
+        case blocked(String)
+    }
+
+    /// Asks for the microphone and tells the three outcomes apart.
+    ///
+    /// The third one is the interesting one: a build signed with the
+    /// hardened runtime but without com.apple.security.device.audio-input
+    /// is refused by the runtime itself, instantly and silently. No dialog
+    /// appears, and the app never shows up under Privacy & Security →
+    /// Microphone, because that list only ever gets entries from real
+    /// requests — so there is nothing to switch on and no plus button to
+    /// press. It looks exactly like a broken permission and is really a
+    /// broken build, so it is worth naming.
+    static func askForMicrophone() async -> MicrophoneAnswer {
+        if await AVCaptureDevice.requestAccess(for: .audio) { return .granted }
+        guard microphone == .notDetermined else { return .refused }
+        return .blocked(
+            "macOS refused the request before it reached you, so no dialog appeared and "
+            + "OpenWhisper cannot appear in the Microphone list. This copy is missing the "
+            + "microphone entitlement — rebuild it with ./build.sh, or download the current "
+            + "release.")
+    }
+
     static func requestMicrophone() async -> Bool {
-        await AVCaptureDevice.requestAccess(for: .audio)
+        if case .granted = await askForMicrophone() { return true }
+        return false
     }
 
     static func openMicrophoneSettings() {

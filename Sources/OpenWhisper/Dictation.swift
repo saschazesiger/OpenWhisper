@@ -82,7 +82,11 @@ final class Dictation: ObservableObject {
         case .notDetermined:
             // Asking mid-press would swallow the recording, so the sheet is
             // raised now and the user simply presses again.
-            Task { _ = await Permissions.requestMicrophone() }
+            Task { [weak self] in
+                if case .blocked(let why) = await Permissions.askForMicrophone() {
+                    self?.lastError = why
+                }
+            }
             fail("Allow microphone access, then hold the key again.", blocker: .microphoneDenied)
             return
         default:

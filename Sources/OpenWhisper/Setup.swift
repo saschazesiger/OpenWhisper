@@ -294,6 +294,7 @@ private struct ModelStep: View {
 
 private struct PermissionStep: View {
     @EnvironmentObject var status: SystemStatus
+    @State private var microphoneProblem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -309,11 +310,19 @@ private struct PermissionStep: View {
                     action: status.microphone == .notDetermined ? "Ask now" : "Open settings",
                     handler: {
                         if status.microphone == .notDetermined {
-                            Task { _ = await Permissions.requestMicrophone(); status.refresh() }
+                            Task {
+                                if case .blocked(let why) = await Permissions.askForMicrophone() {
+                                    microphoneProblem = why
+                                }
+                                status.refresh()
+                            }
                         } else {
                             Permissions.openMicrophoneSettings()
                         }
                     })
+                if let microphoneProblem {
+                    NoticeBar(notice: Notice(kind: .error, text: microphoneProblem))
+                }
                 Divider()
                 PermissionRow(
                     title: "Accessibility",

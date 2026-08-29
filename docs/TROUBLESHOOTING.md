@@ -34,6 +34,30 @@ tccutil reset Accessibility com.saschazesiger.OpenWhisper
 
 Then reopen the app and grant it again.
 
+## OpenWhisper is not in the Microphone list, and cannot be added
+
+That list has no plus button on purpose: macOS fills it only when an app
+actually asks for the microphone. An app that never asks never appears.
+
+If OpenWhisper is missing from it, the request is being refused before it reaches you.
+Under the hardened runtime, macOS blocks microphone access outright unless the app is
+signed with the `com.apple.security.device.audio-input` entitlement, and it does so
+silently — no dialog, no entry, nothing to switch on.
+
+Check the copy you are running:
+
+```bash
+codesign -d --entitlements - /Applications/OpenWhisper.app | grep audio-input
+```
+
+If that prints nothing, the build is missing the entitlement. Rebuild it with `./build.sh`
+(which signs with `packaging/OpenWhisper.entitlements`) or download the current release,
+then open the app and press **Ask now** on the permissions step — or just hold your key
+once. The dialog appears, and from then on OpenWhisper is in the list like any other app.
+
+Builds from before this was fixed leave no trace in the permission system, so nothing needs
+to be reset afterwards.
+
 ## Text is copied but not pasted
 
 Same permission — the synthetic ⌘V needs it too.

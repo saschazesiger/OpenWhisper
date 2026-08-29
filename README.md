@@ -95,7 +95,9 @@ cd OpenWhisper
 ./build.sh
 ```
 
-Needs only the Xcode command line tools (`xcode-select --install`), not Xcode.
+Needs only the Xcode command line tools (`xcode-select --install`), not Xcode. The build
+signs the app ad-hoc with the microphone entitlement from `packaging/` — without it macOS
+refuses the microphone before it can even ask you.
 
 ---
 

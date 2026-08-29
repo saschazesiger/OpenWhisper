@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <!-- Under the hardened runtime, microphone access is refused before macOS
+       ever asks the user — no dialog, and nothing to switch on in Privacy &
+       Security, because that list is only ever filled by a real request.
+       This one line is what lets the app ask at all. -->
+  <key>com.apple.security.device.audio-input</key><true/>
+</dict></plist>

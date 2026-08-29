@@ -27,6 +27,7 @@ echo "built OpenWhisper.app ($(du -sh "$STAGE/OpenWhisper.app" | cut -f1))"
 if [[ -n "${MACOS_IDENTITY:-}" ]]; then
     echo "signing with $MACOS_IDENTITY"
     codesign --force --deep --options runtime --timestamp \
+        --entitlements packaging/OpenWhisper.entitlements \
         --sign "$MACOS_IDENTITY" "$STAGE/OpenWhisper.app"
     codesign --verify --strict --verbose=1 "$STAGE/OpenWhisper.app"
 fi

@@ -193,7 +193,9 @@ private struct StateBadge: View {
 /// leads straight to the fix.
 struct BlockerCard: View {
     @EnvironmentObject var selection: SectionSelection
+    @EnvironmentObject var status: SystemStatus
     var blocker: Dictation.Blocker
+    @State private var problem: String?
 
     var body: some View {
         Card {
@@ -210,6 +212,12 @@ struct BlockerCard: View {
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                         .padding(.top, 3)
+                    if let problem {
+                        Text(problem)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -229,7 +237,11 @@ struct BlockerCard: View {
         case .notConfigured:
             return "An OpenRouter key and a model are needed before the first word."
         case .microphoneDenied:
-            return "Allow the microphone under Privacy & Security → Microphone, then hold the key again."
+            // Never asked and refused are different problems with different
+            // fixes: one needs a dialog, the other needs System Settings.
+            return status.microphone == .notDetermined
+                ? "macOS has not asked you yet. One click and it will."
+                : "Allow the microphone under Privacy & Security → Microphone, then hold the key again."
         case .accessibilityMissing:
             return "Without it the hotkey cannot see your key at all, and transcripts can only be "
                  + "copied instead of inserted. Add OpenWhisper under Privacy & Security → "
@@ -239,17 +251,31 @@ struct BlockerCard: View {
 
     private var action: String {
         switch blocker {
-        case .notConfigured:        return "Open setup"
-        case .microphoneDenied:     return "Open Microphone settings"
-        case .accessibilityMissing: return "Open Accessibility settings"
+        case .notConfigured:
+            return "Open setup"
+        case .microphoneDenied:
+            return status.microphone == .notDetermined ? "Ask for microphone access"
+                                                       : "Open Microphone settings"
+        case .accessibilityMissing:
+            return "Open Accessibility settings"
         }
     }
 
     private func act() {
         switch blocker {
-        case .notConfigured:        MainWindow.shared.startSetup()
-        case .microphoneDenied:     Permissions.openMicrophoneSettings()
-        case .accessibilityMissing: Permissions.openAccessibilitySettings()
+        case .notConfigured:
+            MainWindow.shared.startSetup()
+        case .microphoneDenied:
+            guard status.microphone == .notDetermined else {
+                Permissions.openMicrophoneSettings()
+                return
+            }
+            Task {
+                if case .blocked(let why) = await Permissions.askForMicrophone() { problem = why }
+                status.refresh()
+            }
+        case .accessibilityMissing:
+            Permissions.openAccessibilitySettings()
         }
     }
 }

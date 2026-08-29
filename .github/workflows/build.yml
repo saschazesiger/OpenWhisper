@@ -29,3 +29,11 @@ jobs:
           lipo -info "$APP/Contents/MacOS/OpenWhisper"
           codesign --verify --verbose=1 "$APP"
           plutil -lint "$APP/Contents/Info.plist"
+
+      - name: Check the microphone entitlement
+        # Without it the hardened runtime refuses the microphone before macOS
+        # can ask, and the app cannot even appear in Privacy & Security.
+        run: |
+          APP="$RUNNER_TEMP/apps/OpenWhisper.app"
+          codesign -d --entitlements - "$APP" 2>&1 | grep -q "com.apple.security.device.audio-input"
+          echo "microphone entitlement present"

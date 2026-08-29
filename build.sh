@@ -82,9 +82,19 @@ PLIST
 # Ad-hoc signature. Without any signature macOS refuses to launch the app at
 # all; with this one it launches, and the Accessibility permission sticks to
 # this exact build.
-codesign --force --deep --sign - --options runtime "$APP" >/dev/null 2>&1 \
-    || codesign --force --deep --sign - "$APP" >/dev/null 2>&1 \
+#
+# The entitlements file is not optional. The hardened runtime blocks the
+# microphone unless the app carries com.apple.security.device.audio-input,
+# and it does so before the permission dialog would appear — which leaves
+# the user with an app that is missing from the Microphone list and no way
+# to add it.
+codesign --force --deep --sign - --options runtime \
+    --entitlements "$ROOT/packaging/OpenWhisper.entitlements" "$APP" >/dev/null 2>&1 \
     || echo "warning: could not sign the app" >&2
+
+if ! codesign -d --entitlements - "$APP" 2>/dev/null | grep -q audio-input; then
+    echo "warning: the microphone entitlement is missing - recording would be refused" >&2
+fi
 
 rm -rf "$BUILD"
 echo "built $APP"
