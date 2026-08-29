@@ -20,6 +20,9 @@ struct ORModel: Identifiable, Hashable {
     let audioPrice: Double        // dollars per audio input token
     let promptPrice: Double
     let completionPrice: Double
+    /// Can be used for dictation. The rest are still listed, because the
+    /// second pass only needs to read text.
+    let acceptsAudio: Bool
 
     /// Roughly a minute of dictation. Audio tokenises at about 32 tokens per
     /// second across the providers that take audio, and a minute of speech
@@ -34,12 +37,23 @@ struct ORModel: Identifiable, Hashable {
     /// plainly rather than showing "$0".
     var isFree: Bool { audioPrice == 0 && promptPrice == 0 && completionPrice == 0 }
 
+    /// Roughly what one rewrite costs: a transcript in, a transcript out,
+    /// a few hundred tokens each way.
+    var costPerRewrite: Double { promptPrice * 400 + completionPrice * 300 }
+
     /// Models people reach for first for dictation. A hint, not a default:
     /// nothing is ever picked for the user.
     var isCommonChoice: Bool {
         id.hasPrefix("google/gemini") && id.contains("flash")
             || id.hasPrefix("openai/gpt-audio")
             || id.contains("voxtral")
+    }
+
+    /// The same hint for the second pass, where the job is small and the
+    /// small models do it well.
+    var isCommonRewriteChoice: Bool {
+        let small = ["flash", "mini", "haiku", "lite", "small"].contains { id.contains($0) }
+        return small && completionPrice > 0 && completionPrice <= 0.000002
     }
 }
 
@@ -136,7 +150,8 @@ enum OpenRouter {
 
     // ------------------------------------------------------------ models
 
-    /// Every model that can take audio in and give text back. No key needed.
+    /// Every model that gives text back — flagged with whether it can also
+    /// listen. One request serves both pickers. No key needed.
     static func models() async throws -> [ORModel] {
         let json = try await send(request("/models", key: nil, timeout: 20))
         guard let list = json["data"] as? [[String: Any]] else { throw OpenRouterError.badResponse }
@@ -145,9 +160,10 @@ enum OpenRouter {
         for entry in list {
             guard let id = entry["id"] as? String else { continue }
             let architecture = entry["architecture"] as? [String: Any] ?? [:]
-            let inputs = architecture["input_modalities"] as? [String] ?? []
+            let inputs = architecture["input_modalities"] as? [String] ?? ["text"]
             let outputs = architecture["output_modalities"] as? [String] ?? ["text"]
-            guard inputs.contains("audio"), outputs.contains("text") else { continue }
+            guard outputs.contains("text"), inputs.contains("text") || inputs.contains("audio")
+            else { continue }
 
             // Batch variants answer hours later, and the auto router may
             // pick a model that cannot hear. Neither belongs in a
@@ -173,9 +189,10 @@ enum OpenRouter {
                 contextLength: entry["context_length"] as? Int ?? 0,
                 audioPrice: price(["input_audio_tokens", "audio", "input_audio"]),
                 promptPrice: prompt,
-                completionPrice: price(["completion"])))
+                completionPrice: price(["completion"]),
+                acceptsAudio: inputs.contains("audio")))
         }
-        return models.sorted { $0.costPerMinute < $1.costPerMinute }
+        return models
     }
 
     // ------------------------------------------------------------ key
@@ -240,6 +257,52 @@ enum OpenRouter {
             text: text,
             cost: usage?["cost"] as? Double,
             audioTokens: details?["audio_tokens"] as? Int ?? usage?["prompt_tokens"] as? Int,
+            outputTokens: usage?["completion_tokens"] as? Int)
+    }
+
+    // ------------------------------------------------------------ rewrite
+
+    /// The second pass: text in, edited text out. Same endpoint, no audio,
+    /// and the same billing stamp so the history can add both halves up.
+    static func rewrite(text: String, model: String, key: String,
+                        instruction: String) async throws -> Transcription {
+        guard !key.isEmpty else { throw OpenRouterError.noKey }
+        guard !model.isEmpty else { throw OpenRouterError.noModel }
+
+        var request = request("/chat/completions", key: key, timeout: 120)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        let body: [String: Any] = [
+            "model": model,
+            "messages": [
+                ["role": "system", "content": Rewrite.systemPrompt(for: instruction)],
+                ["role": "user", "content": text],
+            ],
+            "temperature": 0,
+            "usage": ["include": true],
+        ]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let json = try await send(request)
+        guard let choices = json["choices"] as? [[String: Any]], let first = choices.first,
+              let message = first["message"] as? [String: Any]
+        else { throw OpenRouterError.badResponse }
+
+        var edited = ""
+        if let string = message["content"] as? String {
+            edited = string
+        } else if let parts = message["content"] as? [[String: Any]] {
+            edited = parts.compactMap { $0["text"] as? String }.joined()
+        }
+        edited = clean(edited)
+        guard !edited.isEmpty else { throw OpenRouterError.emptyAnswer }
+
+        let usage = json["usage"] as? [String: Any]
+        return Transcription(
+            text: edited,
+            cost: usage?["cost"] as? Double,
+            audioTokens: usage?["prompt_tokens"] as? Int,
             outputTokens: usage?["completion_tokens"] as? Int)
     }
 

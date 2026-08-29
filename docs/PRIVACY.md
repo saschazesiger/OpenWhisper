@@ -17,6 +17,15 @@ POST https://openrouter.ai/api/v1/chat/completions
   }
 ```
 
+If the optional second pass is switched on, a second request follows with the transcript as
+text — same endpoint, same account, no audio:
+
+```
+POST https://openrouter.ai/api/v1/chat/completions
+  { "model": "<the rewrite model>",
+    "messages": [ your instruction, and the transcript ] }
+```
+
 Two smaller requests support the interface: the public model list (no key, no personal
 data) and a check of your key's remaining credit.
 
@@ -28,7 +37,7 @@ check.
 | | Where | Notes |
 |---|---|---|
 | Audio | memory only | Held for the seconds between speaking and the reply, then dropped. It is never written to disk, not even to a temporary file. |
-| Transcripts | `~/Library/Application Support/OpenWhisper/history.json` | Plain JSON, readable by you. Turn the history off in Settings and nothing is written at all. |
+| Transcripts | `~/Library/Application Support/OpenWhisper/history.json` | Plain JSON, readable by you. Turn the history off in Settings and nothing is written at all. When the second pass runs, both the original and the rewritten text are kept. |
 | API key | login keychain, item **OpenWhisper** | Never in a preferences file, never in the history, never in a log. |
 | Settings | `~/Library/Preferences/com.saschazesiger.OpenWhisper.plist` | The usual macOS defaults file. |
 

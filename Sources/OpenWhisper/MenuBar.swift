@@ -42,6 +42,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         switch state {
         case .recording:    name = "mic.fill"
         case .transcribing: name = "waveform"
+        case .polishing:    name = "sparkles"
         case .failed:       name = "exclamationmark.triangle"
         case .done:         name = "checkmark"
         case .idle:         name = "mic"
@@ -78,7 +79,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
                 title: dictation.state.isRecording ? "Stop and transcribe" : "Start dictation",
                 action: #selector(toggleDictation), keyEquivalent: "")
             toggle.target = self
-            toggle.isEnabled = dictation.state != .transcribing
+            toggle.isEnabled = !dictation.state.isWorking
             menu.addItem(toggle)
         }
 
@@ -120,6 +121,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         switch dictation.state {
         case .recording:           return "Listening…"
         case .transcribing:        return "Transcribing…"
+        case .polishing:           return "Rewriting…"
         case .failed(let message): return message
         case .done(let message):   return message
         case .idle:

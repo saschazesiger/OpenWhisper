@@ -1,8 +1,11 @@
 import SwiftUI
 
 // Shared building blocks. Colours come from the system palettes wherever
-// possible so light and dark mode work without extra work; only the brand
-// accent is hard-coded, and it is picked to stay readable on both.
+// possible, so the interface matches whatever macOS calls a window this
+// year; only the brand accent is hard-coded.
+//
+// The app runs in light appearance only — set once in App.swift — so every
+// colour here has exactly one job to do.
 
 /// Violet from the logo capsule.
 let accent = Color(red: 0.55, green: 0.47, blue: 0.98)

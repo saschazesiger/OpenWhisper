@@ -46,7 +46,7 @@ struct OverviewPage: View {
                                       systemImage: dictation.state.isRecording ? "stop.fill" : "mic.fill")
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(dictation.state == .transcribing)
+                            .disabled(dictation.state.isWorking)
 
                             Button("Change the key") { selection.current = .settings }
                                 .buttonStyle(.bordered)
@@ -137,6 +137,7 @@ struct OverviewPage: View {
         switch dictation.state {
         case .recording:          return "Listening…"
         case .transcribing:       return "Transcribing…"
+        case .polishing:          return "Rewriting…"
         case .done(let message):  return message.prefix(1).uppercased() + message.dropFirst()
         case .failed(let message): return message
         case .idle:               return "Ready when you are"
@@ -170,7 +171,7 @@ private struct StateBadge: View {
     private var color: Color {
         switch dictation.state {
         case .recording:    return recordingRed
-        case .transcribing: return accent
+        case .transcribing, .polishing: return accent
         case .failed:       return .orange
         default:            return accent
         }
@@ -180,6 +181,7 @@ private struct StateBadge: View {
         switch dictation.state {
         case .recording:    return "waveform"
         case .transcribing: return "arrow.triangle.2.circlepath"
+        case .polishing:    return "sparkles"
         case .failed:       return "exclamationmark.triangle"
         case .done:         return "checkmark"
         case .idle:         return "mic"
@@ -260,6 +262,10 @@ struct HistoryPage: View {
     @State private var selected: Entry?
     @State private var confirmClear = false
 
+    /// The screenshot tool opens the rewritten entry, so the documentation
+    /// shows what the second pass did rather than just claiming it.
+    private var initialSelection: Entry? { Demo.isOn ? history.entries.first(where: \.wasRewritten) : nil }
+
     private var results: [Entry] { history.search(query) }
 
     var body: some View {
@@ -336,6 +342,7 @@ struct HistoryPage: View {
                 }
             }
         }
+        .onAppear { if selected == nil { selected = initialSelection } }
         .alert("Delete the whole history?", isPresented: $confirmClear) {
             Button("Delete", role: .destructive) { history.clear() }
             Button("Keep", role: .cancel) {}
@@ -387,6 +394,28 @@ private struct HistoryRow: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+            // The original is kept for exactly this: seeing what the second
+            // pass did to your words.
+            if expanded, let raw = entry.rawText {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("BEFORE THE REWRITE")
+                        .font(.system(size: 9, weight: .semibold))
+                        .tracking(0.6)
+                        .foregroundStyle(.secondary)
+                    Text(raw)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8)
+                    .fill(Color(nsColor: .textBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+            }
+
             HStack(spacing: 8) {
                 Text(entry.date, format: .dateTime.day().month().hour().minute())
                 Text("·")
@@ -396,6 +425,7 @@ private struct HistoryRow: View {
                 Text("·")
                 Text(entry.shortModel)
                 if let cost = entry.cost { Text("·"); Text(cost.asCost) }
+                if entry.wasRewritten { Pill(text: "rewritten", color: accent) }
                 Spacer(minLength: 6)
 
                 Button { Clipboard.copy(entry.text) } label: {
@@ -504,7 +534,10 @@ struct OpenRouterPage: View {
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                ModelPicker(height: 320)
+                ModelPicker(purpose: .dictation,
+                            selection: $preferences.model,
+                            selectionName: $preferences.modelName,
+                            height: 320)
             }
         }
         .task { await account.refresh() }
@@ -592,6 +625,8 @@ struct SettingsPage: View {
                     .frame(width: 240)
                 }
             }
+
+            RewriteCard()
 
             Card(title: "After transcribing") {
                 SettingRow(label: "Insert at the cursor",

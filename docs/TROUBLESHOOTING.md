@@ -71,6 +71,24 @@ key was released before the microphone opened. Hold a beat longer.
 - Some models return nothing for quiet audio. Try another one — the model list is one click
   away in the OpenRouter page.
 
+## “Rewrite failed — plain transcript used”
+
+The second pass could not run, so the plain transcript was inserted instead. The reason is
+in the app: open the window and look under the hero card on Overview, or at the top of the
+menu. The usual causes are the same as for transcription — no credit, no network, or a
+model that no longer exists. Switch the rewrite off in Settings if you want it out of the
+way for now; nothing else changes.
+
+## The rewrite changes too much, or too little
+
+The instruction is doing exactly what it says, and presets are deliberately blunt. Press
+*Start from this and write my own* in Settings and edit it: instructions written as orders
+(“Remove every filler word. Change nothing else.”) work far better than polite suggestions.
+Small models follow short instructions more reliably than long ones.
+
+If a model keeps adding a preamble or its own commentary, it is the wrong model for the
+job — try one of the ones marked *small and quick*.
+
 ## The transcript is in the wrong language
 
 Set the language explicitly in **Settings → Spoken language**. Automatic detection is a

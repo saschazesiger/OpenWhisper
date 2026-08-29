@@ -9,11 +9,13 @@ enum DictationState: Equatable {
     case idle
     case recording
     case transcribing
+    case polishing         // the optional second pass
     case done(String)      // short confirmation, shown for a moment
     case failed(String)
 
     var isRecording: Bool { self == .recording }
-    var isBusy: Bool { self == .recording || self == .transcribing }
+    var isWorking: Bool { self == .transcribing || self == .polishing }
+    var isBusy: Bool { isRecording || isWorking }
 }
 
 @MainActor
@@ -137,23 +139,70 @@ final class Dictation: ObservableObject {
         Sounds.stop()
         state = .transcribing
 
+        // Everything the request needs is read once, here: the user may open
+        // settings and change a picker while the reply is in flight, and one
+        // recording should be transcribed the way it was started.
         let preferences = Preferences.shared
         let model = preferences.model
         let key = preferences.apiKey
         let prompt = preferences.systemPrompt
         let language = preferences.language
         let style = preferences.style
+        let rewriting = preferences.rewriteReady
+        let rewriteModel = preferences.effectiveRewriteModel
+        let instruction = preferences.rewriteInstruction
 
         Task { [weak self] in
             do {
-                let result = try await OpenRouter.transcribe(
+                let transcript = try await OpenRouter.transcribe(
                     wav: take.wav, model: model, key: key, systemPrompt: prompt)
-                self?.finish(result, duration: take.duration, model: model,
-                                   language: language, style: style)
+
+                var outcome = Outcome(text: transcript.text, duration: take.duration,
+                                      model: model, cost: transcript.cost,
+                                      audioTokens: transcript.audioTokens,
+                                      outputTokens: transcript.outputTokens,
+                                      language: language, style: style)
+
+                if rewriting {
+                    self?.state = .polishing
+                    do {
+                        let edited = try await OpenRouter.rewrite(
+                            text: transcript.text, model: rewriteModel, key: key,
+                            instruction: instruction)
+                        outcome.raw = transcript.text
+                        outcome.text = edited.text
+                        outcome.rewriteModel = rewriteModel
+                        outcome.rewriteCost = edited.cost
+                    } catch {
+                        // The words are already there; losing them because a
+                        // second, optional request failed would be the worst
+                        // possible trade. Keep the transcript, say so.
+                        outcome.rewriteFailure =
+                            (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    }
+                }
+
+                self?.finish(outcome)
             } catch {
                 self?.failTranscription(error)
             }
         }
+    }
+
+    /// One finished dictation, from the microphone to the clipboard.
+    private struct Outcome {
+        var text: String
+        var raw: String? = nil
+        var duration: TimeInterval
+        var model: String
+        var cost: Double? = nil
+        var audioTokens: Int? = nil
+        var outputTokens: Int? = nil
+        var rewriteModel: String? = nil
+        var rewriteCost: Double? = nil
+        var rewriteFailure: String? = nil
+        var language: SpokenLanguage
+        var style: TranscriptStyle
     }
 
     func cancel(reason: String) {
@@ -174,12 +223,11 @@ final class Dictation: ObservableObject {
 
     // ------------------------------------------------------------ result
 
-    private func finish(_ result: Transcription, duration: TimeInterval, model: String,
-                        language: SpokenLanguage, style: TranscriptStyle) {
-        lastText = result.text
+    private func finish(_ outcome: Outcome) {
+        lastText = outcome.text
 
         let previousClipboard = Preferences.shared.restoreClipboard ? Clipboard.current : nil
-        Clipboard.copy(result.text)
+        Clipboard.copy(outcome.text)
 
         if Preferences.shared.autoPaste {
             if Permissions.hasAccessibility {
@@ -197,15 +245,26 @@ final class Dictation: ObservableObject {
         }
 
         History.shared.add(Entry(
-            date: Date(), duration: duration, model: model, text: result.text,
-            cost: result.cost, audioTokens: result.audioTokens,
-            outputTokens: result.outputTokens,
-            language: language.rawValue, style: style.rawValue))
+            date: Date(), duration: outcome.duration, model: outcome.model, text: outcome.text,
+            cost: (outcome.cost ?? 0) + (outcome.rewriteCost ?? 0) > 0
+                ? (outcome.cost ?? 0) + (outcome.rewriteCost ?? 0) : nil,
+            audioTokens: outcome.audioTokens, outputTokens: outcome.outputTokens,
+            language: outcome.language.rawValue, style: outcome.style.rawValue,
+            rawText: outcome.raw, rewriteModel: outcome.rewriteModel,
+            rewriteCost: outcome.rewriteCost))
 
-        let words = result.text.split(separator: " ").count
-        state = .done("\(words) word\(words == 1 ? "" : "s") "
-                      + (Preferences.shared.autoPaste && Permissions.hasAccessibility
-                         ? "inserted" : "copied"))
+        if let failure = outcome.rewriteFailure {
+            lastError = "The rewrite failed, so the plain transcript was used. \(failure)"
+            state = .done("Rewrite failed — plain transcript used")
+            Indicator.shared.hide(after: 2.4)
+            resetLater(after: 2.6)
+            return
+        }
+
+        let words = outcome.text.split(separator: " ").count
+        let verb = Preferences.shared.autoPaste && Permissions.hasAccessibility
+            ? "inserted" : "copied"
+        state = .done("\(words) word\(words == 1 ? "" : "s") \(verb)")
         Indicator.shared.hide(after: 1.2)
         resetLater()
     }
@@ -233,7 +292,7 @@ final class Dictation: ObservableObject {
     private func resetLater(after seconds: Double = 1.4) {
         resetWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.state.isRecording, self.state != .transcribing else { return }
+            guard let self, !self.state.isRecording, !self.state.isWorking else { return }
             self.state = .idle
         }
         resetWork = work

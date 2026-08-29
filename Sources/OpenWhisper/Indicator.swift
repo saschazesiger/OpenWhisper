@@ -47,6 +47,7 @@ final class Indicator {
             contentRect: NSRect(x: 0, y: 0, width: 260, height: 52),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
+        panel.appearance = NSAppearance(named: .aqua)
         panel.isFloatingPanel = true
         panel.level = .statusBar
         panel.backgroundColor = .clear
@@ -124,7 +125,7 @@ struct IndicatorBadge: View {
                 Circle().fill(recordingRed.opacity(0.20)).frame(width: 26, height: 26)
                 Circle().fill(recordingRed).frame(width: 10, height: 10)
             }
-        case .transcribing:
+        case .transcribing, .polishing:
             ProgressView().controlSize(.small).frame(width: 26)
         case .done:
             Image(systemName: "checkmark.circle.fill")
@@ -149,8 +150,13 @@ struct IndicatorBadge: View {
             }
         case .transcribing:
             Text("Transcribing…").font(.system(size: 13, weight: .medium))
+        case .polishing:
+            Text("Rewriting…").font(.system(size: 13, weight: .medium))
         case .done(let message):
-            Text(message).font(.system(size: 13, weight: .medium))
+            Text(message)
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         case .failed(let message):
             Text(message)
                 .font(.system(size: 11.5))

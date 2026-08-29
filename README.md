@@ -17,10 +17,7 @@ The transcription happens on [OpenRouter](https://openrouter.ai), so you choose 
 and pay per recording. A minute of speech usually costs less than a cent.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-    <img alt="The OpenWhisper overview window" src="docs/screenshots/overview.png" width="900">
-  </picture>
+  <img alt="The OpenWhisper overview window" src="docs/screenshots/overview.png" width="900">
 </p>
 
 ---
@@ -31,6 +28,7 @@ and pay per recording. A minute of speech usually costs less than a cent.
 - [Install](#install)
 - [First run](#first-run)
 - [The key you hold](#the-key-you-hold)
+- [The second pass](#the-second-pass)
 - [What it costs](#what-it-costs)
 - [Settings](#settings)
 - [History](#history)
@@ -50,11 +48,12 @@ and pay per recording. A minute of speech usually costs less than a cent.
 | **2. Speak** | Talk normally. The bars follow your voice, so you can see you are being heard. |
 | **3. Let go** | The recording goes to OpenRouter, comes back as text, lands on the clipboard, and is pasted at your cursor. |
 
+Optionally, a fourth thing happens in between: a [second pass](#the-second-pass) that sends
+the transcript through a model again — to strip filler words, fix the grammar, or follow an
+instruction you wrote yourself.
+
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/indicator-dark.png">
-    <img alt="The recording badge in its three states" src="docs/screenshots/indicator.png" width="420">
-  </picture>
+  <img alt="The recording badge in its three states" src="docs/screenshots/indicator.png" width="420">
 </p>
 
 Nothing is recorded unless the key is down. Let go, and the microphone closes.
@@ -69,6 +68,7 @@ Nothing is recorded unless the key is down. Let go, and the microphone closes.
 open the disk image, and drag OpenWhisper onto Applications.
 
 Requires macOS 13 (Ventura) or later. One download runs on both Apple Silicon and Intel.
+The app is light-appearance only, by design.
 
 > **The first launch shows a warning.**
 > *"Apple could not verify OpenWhisper is free of malware."* That is what macOS says about
@@ -105,10 +105,7 @@ The app opens a short setup the first time. Five steps, and it does not let you 
 ones that matter.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/setup-welcome-dark.png">
-    <img alt="The welcome step" src="docs/screenshots/setup-welcome.png" width="820">
-  </picture>
+  <img alt="The welcome step" src="docs/screenshots/setup-welcome.png" width="820">
 </p>
 
 **1. An OpenRouter key.** Sign in at [openrouter.ai/keys](https://openrouter.ai/keys),
@@ -121,10 +118,7 @@ listen to audio, sorted by price. OpenWhisper deliberately ships with **no defau
 that choice decides both your bill and how well it hears you, so it is yours to make.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/setup-model-dark.png">
-    <img alt="Choosing a model" src="docs/screenshots/setup-model.png" width="820">
-  </picture>
+  <img alt="Choosing a model" src="docs/screenshots/setup-model.png" width="820">
 </p>
 
 **3. Two permissions.** Microphone, to hear you. Accessibility, so the app can notice your
@@ -150,10 +144,7 @@ its own:
 | A key combination | Press *Use a key combination instead* and hold, for example, F13 or ⌃Space. |
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.png">
-    <img alt="Settings" src="docs/screenshots/settings.png" width="900">
-  </picture>
+  <img alt="Settings" src="docs/screenshots/settings.png" width="900">
 </p>
 
 ### About Fn
@@ -178,6 +169,37 @@ There is more on how the tap is kept alive in [`docs/HOTKEY.md`](docs/HOTKEY.md)
 
 ---
 
+## The second pass
+
+Dictation gives you what you said. Often that is not quite what you want written down —
+there are *ums* in it, the sentence restarts halfway, or you would rather it read like an
+email than like speech.
+
+Switch on **Rewrite** in Settings and every transcript takes one more step: it goes to a
+model with an instruction, and what comes back is what lands in your document.
+
+<p align="center">
+  <img alt="The rewrite settings" src="docs/screenshots/rewrite.png" width="700">
+</p>
+
+Six instructions are built in — remove filler words, fix grammar and flow, tighten, turn
+into a message, turn into bullet points, translate to English — and each one is shown in
+full, so you always know what the model is being told. Pick **Something else…** to write
+your own, or press *Start from this and write my own* to take a preset as a starting point.
+
+| | |
+|---|---|
+| **Its own model** | Rewriting is a text job, so it can use a smaller and cheaper model than dictation — or the same one, if you would rather not think about it. Any text model on OpenRouter will do. |
+| **Never costs you words** | If the second request fails — no credit, model gone, no network — the plain transcript is used instead and the app says so. |
+| **Both versions kept** | History entries marked *rewritten* keep the original underneath. Expand one to see exactly what changed. |
+| **Off by default** | It doubles the number of requests, so it is yours to turn on. |
+
+This is deliberately separate from the **Style** setting. Style shapes the transcript inside
+the same request — verbatim, clean, or polished. The second pass is a request of its own,
+with your own words, to a model of your own choosing.
+
+---
+
 ## What it costs
 
 The app is free. OpenRouter bills per recording, and what you pay depends entirely on the
@@ -191,7 +213,8 @@ model you picked. Roughly, a minute of speech is about two thousand audio tokens
 
 The picker shows an estimate for every model before you choose. The History page then
 records what each transcript **actually** cost, straight from OpenRouter's own billing
-figure — no guessing after the fact.
+figure — no guessing after the fact. A second pass adds one small text request on top;
+with a small model that is a fraction of a cent, and it is counted in the same figure.
 
 ---
 
@@ -202,6 +225,7 @@ figure — no guessing after the fact.
 | **Push-to-talk key** | Any single modifier, Fn, or a key combination. Plus a pause switch for screen shares and games, and a cap that stops a stuck key from recording forever. |
 | **Spoken language** | Automatic, or name the language. Naming it helps a lot on short recordings and with proper nouns. |
 | **Style** | *Verbatim* keeps every word. *Clean* drops filler words, stutters and false starts. *Polished* also fixes grammar and flow for written text. |
+| **Rewrite** | The optional [second pass](#the-second-pass): a preset or your own instruction, and the model that carries it out. |
 | **Insert at the cursor** | On by default. Off means transcripts are only copied. |
 | **Put the old clipboard back** | Restores what you had copied, a second after pasting. |
 | **Sounds** | A short tick when recording starts and stops. |
@@ -214,13 +238,11 @@ figure — no guessing after the fact.
 ## History
 
 Every transcript, with its length, model and real cost. Searchable, exportable as text or
-JSON, and deletable — one entry or all of them.
+JSON, and deletable — one entry or all of them. Entries marked *rewritten* keep the
+original underneath, so it is always visible what the second pass changed.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/history-dark.png">
-    <img alt="History" src="docs/screenshots/history.png" width="900">
-  </picture>
+  <img alt="History" src="docs/screenshots/history.png" width="900">
 </p>
 
 ---
@@ -233,7 +255,7 @@ JSON, and deletable — one entry or all of them.
   You can turn that off, export it, or delete it from inside the app.
 - **The API key lives in the macOS keychain.**
 - **No account, no telemetry, no analytics.** The only server the app talks to is
-  `openrouter.ai`.
+  `openrouter.ai` — once per recording, or twice if the second pass is on.
 - What OpenRouter and the model provider do with a recording is governed by their own
   policies — worth reading if you dictate anything confidential.
 
@@ -263,7 +285,7 @@ The full list is in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md).
 ```bash
 ./build.sh              # builds OpenWhisper.app into /Applications
 ./build.sh ~/Desktop    # or anywhere else
-./tests/run-tests.sh    # 40 checks: WAV header, cleanup, hotkey, live model list
+./tests/run-tests.sh    # 61 checks: WAV header, cleanup, hotkey, presets, live API
 ./package.sh            # builds the .dmg and .zip in dist/
 ./tools/make-shots.sh   # regenerates every screenshot in this README
 ./assets/make-icon.sh   # rebuilds AppIcon.icns from logo.svg
@@ -276,8 +298,9 @@ package manager, and nothing to download.
 Sources/OpenWhisper/    the app
   Hotkey.swift          the event tap, left/right modifiers, Fn
   Recorder.swift        microphone to a 16 kHz mono WAV in memory
-  OpenRouter.swift      the model list, the transcription call, the cost
-  Dictation.swift       key down, record, key up, transcribe, paste, remember
+  OpenRouter.swift      the model list, both calls, the cost
+  Rewrite.swift         the second pass: presets and the prompt around them
+  Dictation.swift       key down, record, key up, transcribe, rewrite, paste
   Indicator.swift       the floating badge
   MenuBar.swift         the status item
   Window.swift          Pages.swift  Setup.swift  Help.swift   the window

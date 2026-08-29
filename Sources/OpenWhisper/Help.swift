@@ -84,13 +84,37 @@ struct HelpPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            Card(title: "The second pass") {
+                Text("Off by default. Switched on in Settings, every transcript is sent to a "
+                     + "model a second time with an instruction of your choosing — remove the "
+                     + "filler words, fix the grammar, make it a message, or something you wrote "
+                     + "yourself.")
+                    .font(.system(size: 12))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("It is a separate request to a text model, so it can use a smaller and "
+                     + "cheaper one than dictation does. If it fails for any reason, the plain "
+                     + "transcript is used instead and the app says so — a failed rewrite never "
+                     + "costs you your words.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("The History page keeps both versions: expand an entry that says “rewritten” "
+                     + "to see what the transcript looked like before.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open Settings") { selection.current = .settings }
+                    .controlSize(.small)
+            }
+
             Card(title: "What it costs") {
                 Text("OpenWhisper is free. The transcription is not: OpenRouter bills your account "
                      + "per recording, and the amount depends on the model you picked.")
                     .font(.system(size: 12))
                     .fixedSize(horizontal: false, vertical: true)
                 Text("A minute of speech is roughly two thousand audio tokens. With a small model "
-                     + "that is a fraction of a cent; with a large one it can be a few cents. Every "
+                     + "that is a fraction of a cent; with a large one it can be a few cents. The "
+                     + "second pass, if you use it, adds one small text request on top. Every "
                      + "transcript in the History page carries the exact figure OpenRouter charged.")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)

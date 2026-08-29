@@ -17,6 +17,13 @@ struct Entry: Identifiable, Codable, Equatable {
     var outputTokens: Int?
     var language: String
     var style: String
+    /// The transcript before the second pass. Nil when no rewrite ran, so
+    /// history files written by earlier versions still decode.
+    var rawText: String?
+    var rewriteModel: String?
+    var rewriteCost: Double?
+
+    var wasRewritten: Bool { rawText != nil }
 
     var words: Int {
         text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }).count

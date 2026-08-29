@@ -173,6 +173,23 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(indicatorPosition.rawValue, forKey: "indicatorPosition") }
     }
     @Published var keepHistory: Bool { didSet { defaults.set(keepHistory, forKey: "keepHistory") } }
+
+    // ---- Second pass
+
+    @Published var rewriteEnabled: Bool { didSet { defaults.set(rewriteEnabled, forKey: "rewriteEnabled") } }
+    @Published var rewritePreset: RewritePreset {
+        didSet { defaults.set(rewritePreset.rawValue, forKey: "rewritePreset") }
+    }
+    @Published var rewriteCustomPrompt: String {
+        didSet { defaults.set(rewriteCustomPrompt, forKey: "rewriteCustomPrompt") }
+    }
+    /// Empty means "use the transcription model". Kept as a separate setting
+    /// because the cheapest model that hears well is rarely the cheapest one
+    /// that writes well.
+    @Published var rewriteModel: String { didSet { defaults.set(rewriteModel, forKey: "rewriteModel") } }
+    @Published var rewriteModelName: String {
+        didSet { defaults.set(rewriteModelName, forKey: "rewriteModelName") }
+    }
     @Published var hotkeyPaused: Bool {
         didSet {
             defaults.set(hotkeyPaused, forKey: "hotkeyPaused")
@@ -201,6 +218,7 @@ final class Preferences: ObservableObject {
             "keepHistory": true,
             "hotkeyPaused": false,
             "maxSeconds": 300.0,
+            "rewriteEnabled": false,
         ])
 
         model = defaults.string(forKey: "model") ?? ""
@@ -216,6 +234,12 @@ final class Preferences: ObservableObject {
         hotkeyPaused = defaults.bool(forKey: "hotkeyPaused")
         maxSeconds = defaults.double(forKey: "maxSeconds")
 
+        rewriteEnabled = defaults.bool(forKey: "rewriteEnabled")
+        rewritePreset = RewritePreset(rawValue: defaults.string(forKey: "rewritePreset") ?? "") ?? .fillers
+        rewriteCustomPrompt = defaults.string(forKey: "rewriteCustomPrompt") ?? ""
+        rewriteModel = defaults.string(forKey: "rewriteModel") ?? ""
+        rewriteModelName = defaults.string(forKey: "rewriteModelName") ?? ""
+
         if let data = defaults.data(forKey: "hotkey"),
            let saved = try? JSONDecoder().decode(Hotkey.self, from: data) {
             hotkey = saved
@@ -228,7 +252,32 @@ final class Preferences: ObservableObject {
             model = Demo.model
             modelName = Demo.modelName
             hotkey = .rightCommand
+            rewriteEnabled = true
+            rewritePreset = .grammar
+            rewriteModel = Demo.rewriteModel
+            rewriteModelName = Demo.rewriteModelName
         }
+    }
+
+    // ---- Second pass, resolved
+
+    /// The instruction actually in force — a preset's, or the user's own.
+    var rewriteInstruction: String {
+        rewritePreset == .custom
+            ? rewriteCustomPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            : rewritePreset.instruction
+    }
+
+    /// An empty custom instruction would tell a model nothing, so the pass
+    /// is skipped rather than sending a pointless request.
+    var rewriteReady: Bool { rewriteEnabled && !rewriteInstruction.isEmpty }
+
+    var effectiveRewriteModel: String { rewriteModel.isEmpty ? model : rewriteModel }
+
+    var effectiveRewriteModelName: String {
+        rewriteModel.isEmpty
+            ? (modelName.isEmpty ? model : modelName)
+            : (rewriteModelName.isEmpty ? rewriteModel : rewriteModelName)
     }
 
     /// Built fresh for every request so a settings change takes effect on

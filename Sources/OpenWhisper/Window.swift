@@ -194,6 +194,7 @@ struct Sidebar: View {
         switch dictation.state {
         case .recording:    return "Recording…"
         case .transcribing: return "Transcribing…"
+        case .polishing:    return "Rewriting…"
         default:            return "Hold \(preferences.hotkey.label) to dictate"
         }
     }

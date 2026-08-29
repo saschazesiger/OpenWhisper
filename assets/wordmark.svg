@@ -4,11 +4,11 @@
 
   <defs>
     <linearGradient id="wtile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0"    stop-color="#4338ca"/>
-      <stop offset="0.52" stop-color="#221d5c"/>
+      <stop offset="0"    stop-color="#3730a3"/>
+      <stop offset="0.55" stop-color="#1e1b4b"/>
       <stop offset="1"    stop-color="#0b1120"/>
     </linearGradient>
-    <linearGradient id="wcapsule" x1="0" y1="0" x2="0.35" y2="1">
+    <linearGradient id="wpeak" x1="0" y1="0" x2="0.3" y2="1">
       <stop offset="0" stop-color="#c4b5fd"/>
       <stop offset="1" stop-color="#38bdf8"/>
     </linearGradient>
@@ -21,15 +21,13 @@
   <!-- The mark from logo.svg, scaled to 140 x 140 (factor 0.2734). -->
   <g transform="translate(30,30) scale(0.2734)">
     <rect width="512" height="512" rx="114" fill="url(#wtile)"/>
-    <g fill="none" stroke="#818cf8" stroke-linecap="round" opacity="0.85">
-      <path d="M112 196 A 60 60 0 0 0 112 292" stroke-width="20"/>
-      <path d="M400 196 A 60 60 0 0 1 400 292" stroke-width="20"/>
+    <g fill="#f8fafc">
+      <rect x="120" y="206" width="40" height="100" rx="20" opacity="0.5"/>
+      <rect x="178" y="166" width="40" height="180" rx="20" opacity="0.75"/>
+      <rect x="294" y="166" width="40" height="180" rx="20" opacity="0.75"/>
+      <rect x="352" y="206" width="40" height="100" rx="20" opacity="0.5"/>
     </g>
-    <rect x="200" y="90" width="112" height="200" rx="56" fill="url(#wcapsule)"/>
-    <path d="M150 244 A 106 106 0 0 0 362 244" fill="none" stroke="#e2e8f0"
-          stroke-width="22" stroke-linecap="round"/>
-    <rect x="243" y="336" width="26" height="52" rx="13" fill="#e2e8f0"/>
-    <rect x="186" y="388" width="140" height="26" rx="13" fill="#e2e8f0"/>
+    <rect x="236" y="130" width="40" height="252" rx="20" fill="url(#wpeak)"/>
   </g>
 
   <text x="200" y="92"

@@ -9,8 +9,7 @@ import SwiftUI
 //
 //     ./tools/make-shots.sh
 //
-// Two variants of every page are written, one for each system appearance,
-// so the README looks right in both GitHub themes.
+// The app runs in light appearance only, so there is one picture per view.
 
 @main
 enum Shots {
@@ -73,6 +72,10 @@ final class ShotsDelegate: NSObject, NSApplicationDelegate {
                                    .environmentObject(setup)))))
         }
 
+        await capture(Shot(name: "rewrite", size: NSSize(width: 700, height: 560),
+                           view: AnyView(environment(RewriteBackdrop())),
+                           chrome: false))
+
         await capture(Shot(name: "indicator", size: NSSize(width: 420, height: 260),
                            view: AnyView(IndicatorBackdrop()),
                            chrome: false))
@@ -93,15 +96,17 @@ final class ShotsDelegate: NSObject, NSApplicationDelegate {
     // ------------------------------------------------------------ capture
 
     private func capture(_ shot: Shot) async {
-        for (suffix, appearance) in [("", NSAppearance.Name.aqua), ("-dark", .darkAqua)] {
+        do {
             let window = NSWindow(
                 contentRect: NSRect(origin: .zero, size: shot.size),
-                styleMask: shot.chrome
-                    ? [.titled, .closable, .miniaturizable, .resizable]
-                    : [.borderless],
+                // Always a real window: a borderless one cannot become key,
+                // and controls in a window that is not key are drawn in
+                // their grey inactive state. `chrome` only decides whether
+                // the title bar ends up in the picture.
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered, defer: false)
             window.title = "OpenWhisper"
-            window.appearance = NSAppearance(named: appearance)
+            window.appearance = NSAppearance(named: .aqua)
             window.contentView = NSHostingView(rootView: shot.view)
             // Placed far off any screen: the window has to be on screen for
             // AppKit to lay it out, but nobody needs to watch it happen.
@@ -122,11 +127,11 @@ final class ShotsDelegate: NSObject, NSApplicationDelegate {
             guard let view = (shot.chrome ? window.contentView?.superview : window.contentView)
                     ?? window.contentView,
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-            else { continue }
+            else { return }
             view.cacheDisplay(in: view.bounds, to: rep)
 
             if let data = rep.representation(using: .png, properties: [:]) {
-                let url = output.appendingPathComponent("\(shot.name)\(suffix).png")
+                let url = output.appendingPathComponent("\(shot.name).png")
                 try? data.write(to: url)
                 print("wrote \(url.lastPathComponent) \(rep.pixelsWide)x\(rep.pixelsHigh)")
             }
@@ -178,17 +183,31 @@ private struct ShotRoot: View {
     }
 }
 
+/// The second-pass settings on their own, because the Settings page is
+/// taller than one screenshot.
+private struct RewriteBackdrop: View {
+    var body: some View {
+        RewriteCard()
+            .padding(24)
+            .frame(width: 700)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .tint(accent)
+    }
+}
+
 /// The recording badge on a stand-in desktop, so the material has something
 /// to blur.
 private struct IndicatorBackdrop: View {
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.16, green: 0.13, blue: 0.35),
-                                    Color(red: 0.04, green: 0.06, blue: 0.13)],
+            // A stand-in desktop with enough tone for a light, translucent
+            // badge to read against — the app itself is light only.
+            LinearGradient(colors: [Color(red: 0.78, green: 0.82, blue: 0.99),
+                                    Color(red: 0.55, green: 0.58, blue: 0.86)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
             VStack(spacing: 14) {
                 IndicatorBadge(state: .recording, level: 0.62, elapsed: 7)
-                IndicatorBadge(state: .transcribing)
+                IndicatorBadge(state: .polishing)
                 IndicatorBadge(state: .done("23 words inserted"))
             }
         }

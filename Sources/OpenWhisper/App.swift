@@ -19,6 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Menu bar app: no dock icon, no app switcher entry.
         NSApp.setActivationPolicy(.accessory)
+        // One appearance, on purpose. The interface is designed and checked
+        // in light mode, and a menu bar app that follows the system into
+        // dark mode would be the only surface nobody ever looks at twice.
+        NSApp.appearance = NSAppearance(named: .aqua)
         NSApp.mainMenu = Self.mainMenu()
 
         moveOutOfDiskImageIfNeeded()

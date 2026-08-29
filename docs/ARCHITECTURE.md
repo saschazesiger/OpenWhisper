@@ -23,15 +23,22 @@ to open, while a shell script that calls `swiftc` will still work in five years.
 HotkeyMonitor ──▶ Dictation ──▶ Recorder ──▶ WAV in memory
  (CGEventTap)         │                          │
                       │                          ▼
-                      │                    OpenRouter  ── HTTPS ──▶ openrouter.ai
+                      │                   OpenRouter.transcribe ── HTTPS ──▶ openrouter.ai
                       │                          │
-                      ▼                          ▼
-                 Indicator                     text
-                 MenuBar                         │
-                                    ┌────────────┼────────────┐
-                                    ▼            ▼            ▼
-                               clipboard    synthetic ⌘V   History
+                      │                          ▼
+                      │                        text
+                      │                          │
+                      │              (optional)  ▼
+                      │                   OpenRouter.rewrite ──── HTTPS ──▶ openrouter.ai
+                      ▼                          │
+                 Indicator                       ▼
+                 MenuBar             ┌────────── text ─────────┐
+                                     ▼           ▼             ▼
+                               clipboard    synthetic ⌘V    History
 ```
+
+The second pass is off by default. When it fails, the transcript from the first request is
+used and the failure is reported — the flow never ends with nothing in the clipboard.
 
 ## The files
 
@@ -40,7 +47,9 @@ HotkeyMonitor ──▶ Dictation ──▶ Recorder ──▶ WAV in memory
 | `App.swift` | Start-up. Accessory activation policy, the status item, the main menu that exists only so text fields get ⌘C and ⌘V. |
 | `Hotkey.swift` | The event tap, the modifier table, the Fn special cases, the watchdog. See [HOTKEY.md](HOTKEY.md). |
 | `Recorder.swift` | `AVAudioEngine` to 16 kHz mono 16-bit, converted on the audio thread, plus the 44-byte WAV header. |
-| `OpenRouter.swift` | The model list, the transcription request, error mapping, and the cleanup that strips code fences and "Transcript:" prefixes. |
+| `OpenRouter.swift` | The model list, both requests, error mapping, and the cleanup that strips code fences and "Transcript:" prefixes. One `/models` call feeds two pickers: models that accept audio for dictation, all of them for rewriting. |
+| `Rewrite.swift` | The second pass: the six presets, and the frame put around whichever instruction is in force. |
+| `RewriteSettings.swift` | Its settings card, including the model sheet. |
 | `Dictation.swift` | The state machine and the only place that knows the whole flow. |
 | `Indicator.swift` | The floating badge — a non-activating panel that ignores the mouse so focus never moves. |
 | `MenuBar.swift` | The status item and its menu. The icon is the live state indicator. |
@@ -68,9 +77,10 @@ earlier transcript is still on its way back.
 ## Screenshots
 
 `tools/shots.swift` builds the real views with the fixtures from `Demo.swift` and copies the
-window into a bitmap — no screen recording permission, no cropping by hand, and both light
-and dark variants every time. `./tools/make-shots.sh` regenerates every picture in the
-README after a UI change.
+window into a bitmap — no screen recording permission and no cropping by hand.
+`./tools/make-shots.sh` regenerates every picture in the README after a UI change. The app
+runs in light appearance only (`NSApp.appearance` in `App.swift`, plus
+`NSRequiresAquaSystemAppearance` in the bundle), so there is one picture per view.
 
 The one difference from a live screenshot: the sidebar's translucent backdrop is drawn by
 the window server and cannot be copied into a bitmap, so the shots use the same `Sidebar`
@@ -79,7 +89,9 @@ view on an opaque background.
 ## Tests
 
 `./tests/run-tests.sh` compiles the app sources together with `tests/SelfTest.swift` and
-runs 40 checks: the WAV header down to the byte (and a round-trip through the system's own
+runs 61 checks: the WAV header down to the byte (and a round-trip through the system's own
 `afinfo`), the transcript cleanup, hotkey encoding and the modifier tables, the system
-prompt, cost formatting, and one live call to OpenRouter's model list. No API key needed;
-the network check is skipped when offline.
+prompt, the rewrite presets and their prompt frame, that a history file written before the
+second pass existed still decodes, cost formatting, a live call to OpenRouter's model list,
+and a live rewrite call with a deliberately invalid key to check the request shape and the
+error mapping. No API key needed; the network checks are skipped when offline.

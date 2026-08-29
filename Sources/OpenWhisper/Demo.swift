@@ -23,35 +23,66 @@ enum Demo {
     static let account = KeyInfo(label: "OpenWhisper", usage: 3.42, limit: 15, isFreeTier: false)
 
     static let models: [ORModel] = [
+        // Dictation side: models that can hear.
         ORModel(id: "google/gemini-3.7-flash", name: "Google: Gemini 3.7 Flash",
                 summary: "", contextLength: 1_048_576,
-                audioPrice: 0.00000075, promptPrice: 0.00000075, completionPrice: 0.00000375),
+                audioPrice: 0.00000075, promptPrice: 0.00000075, completionPrice: 0.00000375,
+                acceptsAudio: true),
         ORModel(id: "google/gemini-2.5-flash-lite", name: "Google: Gemini 2.5 Flash Lite",
                 summary: "", contextLength: 1_048_576,
-                audioPrice: 0.0000003, promptPrice: 0.0000001, completionPrice: 0.0000004),
+                audioPrice: 0.0000003, promptPrice: 0.0000001, completionPrice: 0.0000004,
+                acceptsAudio: true),
         ORModel(id: "openai/gpt-audio-mini", name: "OpenAI: GPT Audio Mini",
                 summary: "", contextLength: 128_000,
-                audioPrice: 0.0000006, promptPrice: 0.0000006, completionPrice: 0.0000024),
+                audioPrice: 0.0000006, promptPrice: 0.0000006, completionPrice: 0.0000024,
+                acceptsAudio: true),
         ORModel(id: "google/gemini-2.5-pro", name: "Google: Gemini 2.5 Pro",
                 summary: "", contextLength: 1_048_576,
-                audioPrice: 0.00000125, promptPrice: 0.00000125, completionPrice: 0.00001),
+                audioPrice: 0.00000125, promptPrice: 0.00000125, completionPrice: 0.00001,
+                acceptsAudio: true),
         ORModel(id: "mistralai/voxtral-small-24b-2507", name: "Mistral: Voxtral Small 24B",
                 summary: "", contextLength: 32_768,
-                audioPrice: 0.0000012, promptPrice: 0.0000001, completionPrice: 0.0000003),
+                audioPrice: 0.0000012, promptPrice: 0.0000001, completionPrice: 0.0000003,
+                acceptsAudio: true),
         ORModel(id: "openai/gpt-audio", name: "OpenAI: GPT Audio",
                 summary: "", contextLength: 128_000,
-                audioPrice: 0.000032, promptPrice: 0.0000025, completionPrice: 0.00001),
+                audioPrice: 0.000032, promptPrice: 0.0000025, completionPrice: 0.00001,
+                acceptsAudio: true),
+
+        // Second-pass side: text only, and cheap enough not to think about.
+        ORModel(id: "qwen/qwen3.7-flash", name: "Qwen: Qwen3.7 Flash",
+                summary: "", contextLength: 262_144,
+                audioPrice: 0, promptPrice: 0.00000003, completionPrice: 0.00000013,
+                acceptsAudio: false),
+        ORModel(id: "mistralai/ministral-8b-2512", name: "Mistral: Ministral 3 8B",
+                summary: "", contextLength: 128_000,
+                audioPrice: 0, promptPrice: 0.00000015, completionPrice: 0.00000015,
+                acceptsAudio: false),
+        ORModel(id: "z-ai/glm-5.3-flash", name: "Z.ai: GLM 5.3 Flash",
+                summary: "", contextLength: 200_000,
+                audioPrice: 0, promptPrice: 0.000000075, completionPrice: 0.00000025,
+                acceptsAudio: false),
+        ORModel(id: "amazon/nova-lite-v1", name: "Amazon: Nova Lite 1.0",
+                summary: "", contextLength: 300_000,
+                audioPrice: 0, promptPrice: 0.00000006, completionPrice: 0.00000024,
+                acceptsAudio: false),
     ]
+
+    static let rewriteModel = "qwen/qwen3.7-flash"
+    static let rewriteModelName = "Qwen: Qwen3.7 Flash"
 
     static let lastText = "Let's move the design review to Thursday afternoon — the prototype "
         + "won't be ready before Wednesday evening, and I'd rather show something finished."
 
     static var entries: [Entry] {
         let now = Date()
-        func entry(_ minutes: Double, _ seconds: Double, _ cost: Double, _ text: String) -> Entry {
+        func entry(_ minutes: Double, _ seconds: Double, _ cost: Double, _ text: String,
+                   raw: String? = nil) -> Entry {
             Entry(date: now.addingTimeInterval(-minutes * 60), duration: seconds, model: model,
                   text: text, cost: cost, audioTokens: Int(seconds * 32), outputTokens: 48,
-                  language: "auto", style: "clean")
+                  language: "auto", style: "clean",
+                  rawText: raw, rewriteModel: raw == nil ? nil : rewriteModel,
+                  rewriteCost: raw == nil ? nil : 0.0001)
         }
         return [
             entry(6, 11.4, 0.0009, lastText),
@@ -60,7 +91,11 @@ enum Demo {
             entry(96, 24.8, 0.0021,
                   "For the migration: keep the old endpoint alive for two releases, log every "
                   + "call that still hits it, and only remove it once a week has gone by with "
-                  + "nothing in the log. That way nobody finds out the hard way."),
+                  + "nothing in the log. That way nobody finds out the hard way.",
+                  raw: "So for the migration, um, I think we keep the old endpoint alive for, "
+                  + "like, two releases, and we log every call that still hits it, and then we "
+                  + "only remove it once a week has gone by with nothing in the log. That way "
+                  + "nobody, you know, finds out the hard way."),
             entry(180, 9.7, 0.0008,
                   "Reminder to myself — the invoice for the studio is due on the fourteenth."),
             entry(1_440, 15.3, 0.0013,

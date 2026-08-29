@@ -70,6 +70,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- Light appearance only. -->
+  <key>NSRequiresAquaSystemAppearance</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <!-- A menu bar app: no dock icon, no app switcher entry. -->
   <key>LSUIElement</key><true/>

@@ -264,6 +264,7 @@ private struct KeyStep: View {
 
 private struct ModelStep: View {
     @EnvironmentObject var catalog: ModelCatalog
+    @EnvironmentObject var preferences: Preferences
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -275,7 +276,10 @@ private struct ModelStep: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             Card {
-                ModelPicker(height: 300)
+                ModelPicker(purpose: .dictation,
+                            selection: $preferences.model,
+                            selectionName: $preferences.modelName,
+                            height: 300)
             }
 
             Text("Not sure? A small, fast model marked “popular for dictation” is the usual "
@@ -398,7 +402,7 @@ private struct TryStep: View {
     private var stateDot: some View {
         Circle()
             .fill(dictation.state.isRecording ? recordingRed
-                  : (dictation.state == .transcribing ? accent : Color.secondary.opacity(0.4)))
+                  : (dictation.state.isWorking ? accent : Color.secondary.opacity(0.4)))
             .frame(width: 7, height: 7)
     }
 
@@ -406,6 +410,7 @@ private struct TryStep: View {
         switch dictation.state {
         case .recording:           return "Listening…"
         case .transcribing:        return "Transcribing…"
+        case .polishing:           return "Rewriting…"
         case .done(let message):   return message
         case .failed(let message): return message
         case .idle:                return "Hold \(preferences.hotkey.label) and speak."
@@ -451,6 +456,12 @@ private struct DoneStep: View {
                     Toggle("", isOn: $preferences.autoPaste).labelsHidden()
                 }
             }
+
+            Text("One more thing worth knowing: Settings can send every transcript through a "
+                 + "model a second time — to strip filler words, fix the grammar, or follow an "
+                 + "instruction you write yourself. It is off until you turn it on.")
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
 
             Text("Everything else — language, style, the key itself — is under Settings, and the "
                  + "Help page answers the questions that come up.")

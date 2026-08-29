@@ -8,25 +8,36 @@ import SwiftUI
 final class ModelCatalog: ObservableObject {
     static let shared = ModelCatalog()
 
-    @Published private(set) var models: [ORModel] = []
+    /// Everything the API returned, minus what a live app cannot use.
+    @Published private(set) var all: [ORModel] = []
     @Published private(set) var isLoading = false
     @Published private(set) var error: String?
     @Published private(set) var loadedAt: Date?
 
     private init() {}
 
+    /// The dictation list: models that can actually hear, cheapest first.
+    var audioModels: [ORModel] {
+        all.filter(\.acceptsAudio).sorted { $0.costPerMinute < $1.costPerMinute }
+    }
+
+    /// The second-pass list: everything, because rewriting only needs text.
+    var textModels: [ORModel] {
+        all.sorted { $0.costPerRewrite < $1.costPerRewrite }
+    }
+
     func loadIfNeeded() async {
-        if Demo.isOn { models = Demo.models; return }
-        guard models.isEmpty, !isLoading else { return }
+        if Demo.isOn { all = Demo.models; return }
+        guard all.isEmpty, !isLoading else { return }
         await load()
     }
 
     func load() async {
-        if Demo.isOn { models = Demo.models; return }
+        if Demo.isOn { all = Demo.models; return }
         isLoading = true
         error = nil
         do {
-            models = try await OpenRouter.models()
+            all = try await OpenRouter.models()
             loadedAt = Date()
         } catch {
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -34,15 +45,7 @@ final class ModelCatalog: ObservableObject {
         isLoading = false
     }
 
-    func filtered(_ query: String) -> [ORModel] {
-        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !needle.isEmpty else { return models }
-        return models.filter {
-            $0.id.lowercased().contains(needle) || $0.name.lowercased().contains(needle)
-        }
-    }
-
-    func model(withID id: String) -> ORModel? { models.first { $0.id == id } }
+    func model(withID id: String) -> ORModel? { all.first { $0.id == id } }
 }
 
 /// Live credit information for the key in Settings.

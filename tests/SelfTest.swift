@@ -95,6 +95,60 @@ enum SelfTest {
             check(preferences.systemPrompt.contains("grammar"), "style change reaches the prompt")
         }
 
+        section("Second pass")
+        check(RewritePreset.allCases.filter { $0 != .custom }.allSatisfy { !$0.instruction.isEmpty },
+              "every preset carries an instruction")
+        check(RewritePreset.custom.instruction.isEmpty, "the custom preset carries none")
+        check(RewritePreset.allCases.allSatisfy { !$0.label.isEmpty && !$0.summary.isEmpty },
+              "every preset is labelled and explained")
+
+        let framed = Rewrite.systemPrompt(for: "Remove filler words.")
+        check(framed.contains("Remove filler words."), "the instruction reaches the prompt")
+        check(framed.contains("never answer"), "the transcript cannot give the model orders")
+        check(framed.contains("return the text unchanged"), "there is a way out for the model")
+
+        await MainActor.run {
+            let preferences = Preferences.shared
+            preferences.rewriteEnabled = true
+            preferences.rewritePreset = .fillers
+            check(preferences.rewriteInstruction == RewritePreset.fillers.instruction,
+                  "a preset supplies the instruction")
+            check(preferences.rewriteReady, "a preset is enough to run")
+
+            preferences.rewritePreset = .custom
+            preferences.rewriteCustomPrompt = "   "
+            check(preferences.rewriteInstruction.isEmpty, "blank custom text counts as empty")
+            check(!preferences.rewriteReady, "an empty instruction skips the pass")
+
+            preferences.rewriteCustomPrompt = "  Make it rhyme.  "
+            check(preferences.rewriteInstruction == "Make it rhyme.", "custom text is trimmed")
+            check(preferences.rewriteReady, "a written instruction runs")
+
+            preferences.model = "google/gemini-3.7-flash"
+            preferences.rewriteModel = ""
+            check(preferences.effectiveRewriteModel == "google/gemini-3.7-flash",
+                  "an unset rewrite model falls back to the transcription model")
+            preferences.rewriteModel = "qwen/qwen3.7-flash"
+            check(preferences.effectiveRewriteModel == "qwen/qwen3.7-flash",
+                  "a chosen rewrite model wins")
+            preferences.rewriteEnabled = false
+            check(!preferences.rewriteReady, "the switch still decides")
+        }
+
+        section("History file compatibility")
+        // A file written before the second pass existed must still load.
+        let old = """
+        [{"id":"3F2504E0-4F89-11D3-9A0C-0305E82C3301","date":"2026-01-02T03:04:05Z",
+          "duration":11.4,"model":"google/gemini-3.7-flash","text":"Hello there.",
+          "cost":0.0009,"language":"auto","style":"clean"}]
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let entries = try? decoder.decode([Entry].self, from: Data(old.utf8))
+        check(entries?.count == 1, "an older history file still decodes")
+        check(entries?.first?.rawText == nil, "the missing fields come back empty")
+        check(entries?.first?.wasRewritten == false, "and count as never rewritten")
+
         section("Cost formatting")
         check(0.0.asCost == "$0", "zero is plain")
         check(0.00091.asCost == "$0.0009", "fractions of a cent keep four digits")
@@ -105,14 +159,36 @@ enum SelfTest {
         section("OpenRouter model list (live)")
         do {
             let models = try await OpenRouter.models()
-            check(!models.isEmpty, "the API returns models that accept audio")
+            let audio = models.filter(\.acceptsAudio)
+            check(!models.isEmpty, "the API returns usable models")
+            check(!audio.isEmpty, "some of them accept audio")
+            check(audio.count < models.count, "and most of them do not — the text list is larger")
             check(models.allSatisfy { !$0.id.hasSuffix(":batch") }, "batch variants are filtered out")
             check(models.allSatisfy { !$0.id.hasPrefix("openrouter/auto") }, "the auto router is filtered out")
-            check(models.contains { $0.isCommonChoice }, "at least one is flagged as a common choice")
-            check(zip(models, models.dropFirst()).allSatisfy { $0.costPerMinute <= $1.costPerMinute },
-                  "the list is sorted by price")
-            print("        \(models.count) audio models, cheapest "
-                  + "\(models.first.map { "\($0.id) at \($0.costPerMinute.asCost)/min" } ?? "—")")
+            check(audio.contains { $0.isCommonChoice }, "at least one is flagged for dictation")
+            check(models.contains { $0.isCommonRewriteChoice }, "at least one is flagged for rewriting")
+            let cheapest = audio.min { $0.costPerMinute < $1.costPerMinute }
+            print("        \(models.count) models, \(audio.count) with audio, cheapest "
+                  + "\(cheapest.map { "\($0.id) at \($0.costPerMinute.asCost)/min" } ?? "—")")
+        } catch {
+            print("  skip  no network: \(error.localizedDescription)")
+        }
+
+        section("OpenRouter rewrite call (live, no key)")
+        // Sends a real request with a deliberately invalid key. It proves the
+        // URL, the JSON body and the error mapping are right, and it needs no
+        // credentials — the server answers 401 before spending anything.
+        do {
+            _ = try await OpenRouter.rewrite(text: "Um, so, this is a test.",
+                                             model: "qwen/qwen3.7-flash",
+                                             key: "sk-or-v1-0000000000000000000000000000000000",
+                                             instruction: RewritePreset.fillers.instruction)
+            check(false, "an invalid key is refused")
+        } catch let error as OpenRouterError {
+            let message = error.errorDescription ?? ""
+            check(message.contains("rejected the API key") || message.contains("401"),
+                  "an invalid key comes back as a readable error")
+            print("        server said: \(message)")
         } catch {
             print("  skip  no network: \(error.localizedDescription)")
         }
