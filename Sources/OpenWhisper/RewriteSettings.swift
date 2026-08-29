@@ -1,69 +1,77 @@
 import SwiftUI
 
-/// The settings for the second pass: whether it runs, what it is told, and
-/// which model does it.
-struct RewriteCard: View {
+// The second pass has its own page rather than a corner of Settings: it is a
+// switch, an instruction, and a model, and hiding two of those behind the
+// switch made the whole feature easy to walk past.
+
+struct RewritePage: View {
     @EnvironmentObject var preferences: Preferences
-    @State private var choosingModel = false
 
     var body: some View {
-        Card(title: "Rewrite") {
-            SettingRow(label: "Rewrite every transcript",
-                       help: "A second request, text only. The transcript goes to a model with the "
-                           + "instruction below, and what comes back is what lands in your "
-                           + "document. If that request fails, the plain transcript is used — the "
-                           + "words are never lost.") {
-                Toggle("", isOn: $preferences.rewriteEnabled).labelsHidden()
+        Page(title: "Rewrite",
+             subtitle: "An optional second pass over every transcript — your instruction, "
+                     + "your model. Off until you turn it on.") {
+
+            Card {
+                SettingRow(label: "Rewrite every transcript",
+                           help: "After the transcript comes back, it is sent to a model once "
+                               + "more with the instruction below, and what comes back is what "
+                               + "lands in your document. If that second request fails, the plain "
+                               + "transcript is used — the words are never lost.") {
+                    Toggle("", isOn: $preferences.rewriteEnabled).labelsHidden()
+                }
             }
 
-            if preferences.rewriteEnabled {
-                Divider()
-
-                SettingRow(label: "Instruction", help: preferences.rewritePreset.summary) {
-                    Picker("", selection: $preferences.rewritePreset) {
-                        ForEach(RewritePreset.allCases) { Text($0.label).tag($0) }
-                    }
-                    .labelsHidden()
-                    .frame(width: 220)
+            Card(title: "Instruction") {
+                Picker("", selection: $preferences.rewritePreset) {
+                    ForEach(RewritePreset.allCases) { Text($0.label).tag($0) }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(maxWidth: 260, alignment: .leading)
+
+                Text(preferences.rewritePreset.summary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
 
                 if preferences.rewritePreset == .custom {
                     customEditor
                 } else {
                     presetPreview
+                    sample
                 }
+            }
 
-                Divider()
-
-                SettingRow(label: "Model",
-                           help: "Rewriting is a text job, so it can use a smaller and cheaper "
-                               + "model than dictation. Leave it on the transcription model if you "
-                               + "would rather not think about it.") {
-                    Button(preferences.rewriteModel.isEmpty
-                           ? "Same as transcription"
-                           : preferences.effectiveRewriteModelName) {
-                        choosingModel = true
-                    }
-                    .lineLimit(1)
-                    .frame(maxWidth: 220)
-                }
-
-                Text("Two requests per dictation instead of one. A transcript is a few hundred "
-                     + "tokens, so a small model adds a fraction of a cent — the History page "
-                     + "counts both halves.")
-                    .font(.system(size: 10.5))
+            Card(title: "Model") {
+                Text("Rewriting only reads text, so it can use a smaller and cheaper model than "
+                     + "dictation — or the same one, if you would rather not think about it.")
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                ModelPicker(purpose: .rewrite,
+                            selection: $preferences.rewriteModel,
+                            selectionName: $preferences.rewriteModelName,
+                            allowsInherit: true,
+                            height: 260)
+            }
+
+            Card(title: "What it costs") {
+                Text("Two requests per dictation instead of one. A transcript is a few hundred "
+                     + "tokens, so a small model adds a fraction of a cent; the History page "
+                     + "counts both halves together and marks every rewritten entry, keeping the "
+                     + "original underneath so you can see what changed.")
+                    .font(.system(size: 12))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .sheet(isPresented: $choosingModel) { modelSheet }
     }
 
     // ------------------------------------------------------------ pieces
 
     /// Presets are shown in full rather than hidden behind their name: this
-    /// text is what a model is told about the user's words, and there is no
-    /// good reason to keep it secret.
+    /// text is what a model is told about your words, and there is no good
+    /// reason to keep it secret.
     private var presetPreview: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(preferences.rewritePreset.instruction)
@@ -85,11 +93,41 @@ struct RewriteCard: View {
         }
     }
 
+    private var sample: some View {
+        let pair = preferences.rewritePreset.sample
+        return VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            Text("FOR EXAMPLE")
+                .font(.system(size: 9, weight: .semibold))
+                .tracking(0.6)
+                .foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 12) {
+                sampleColumn("You say", pair.before, colour: .secondary)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 16)
+                sampleColumn("You get", pair.after, colour: .primary)
+            }
+        }
+    }
+
+    private func sampleColumn(_ title: String, _ text: String, colour: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.system(size: 10)).foregroundStyle(.secondary)
+            Text(text)
+                .font(.system(size: 11.5))
+                .foregroundStyle(colour)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var customEditor: some View {
         VStack(alignment: .leading, spacing: 7) {
             TextEditor(text: $preferences.rewriteCustomPrompt)
                 .font(.system(size: 12))
-                .frame(height: 92)
+                .frame(height: 100)
                 .padding(6)
                 .background(RoundedRectangle(cornerRadius: 8)
                     .fill(Color(nsColor: .textBackgroundColor)))
@@ -97,7 +135,8 @@ struct RewriteCard: View {
                     .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
 
             if preferences.rewriteInstruction.isEmpty {
-                Label("While this is empty, nothing is rewritten.", systemImage: "exclamationmark.triangle.fill")
+                Label("While this is empty, nothing is rewritten.",
+                      systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 11))
                     .foregroundStyle(.orange)
             } else {
@@ -110,32 +149,27 @@ struct RewriteCard: View {
             }
         }
     }
+}
 
-    private var modelSheet: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Model for the second pass").font(.system(size: 15, weight: .semibold))
-                Text("Any model that handles text. The small, quick ones are usually all this "
-                     + "needs.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-            }
+/// The line in Settings that leads to the page above, so the feature is
+/// findable from both directions.
+struct RewriteSummaryRow: View {
+    @EnvironmentObject var preferences: Preferences
+    var open: () -> Void
 
-            ModelPicker(purpose: .rewrite,
-                        selection: $preferences.rewriteModel,
-                        selectionName: $preferences.rewriteModelName,
-                        allowsInherit: true,
-                        height: 320)
-
-            HStack {
-                Spacer()
-                Button("Done") { choosingModel = false }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+    var body: some View {
+        SettingRow(label: "Rewrite transcripts",
+                   help: preferences.rewriteEnabled
+                       ? "On — “\(preferences.rewritePreset.label)”, using "
+                         + "\(preferences.effectiveRewriteModelName)."
+                       : "Off. A second pass can strip filler words, fix grammar, or follow an "
+                         + "instruction you write yourself.") {
+            HStack(spacing: 8) {
+                Pill(text: preferences.rewriteEnabled ? "on" : "off",
+                     color: preferences.rewriteEnabled ? accent : .secondary)
+                Button("Open Rewrite", action: open)
+                    .controlSize(.small)
             }
         }
-        .padding(20)
-        .frame(width: 640)
-        .tint(accent)
     }
 }

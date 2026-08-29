@@ -51,8 +51,8 @@ final class ShotsDelegate: NSObject, NSApplicationDelegate {
         let window = NSSize(width: 940, height: 640)
 
         for (name, section) in [("overview", AppSection.overview), ("history", .history),
-                                ("openrouter", .openrouter), ("settings", .settings),
-                                ("help", .help)] {
+                                ("rewrite", .rewrite), ("openrouter", .openrouter),
+                                ("settings", .settings), ("help", .help)] {
             selection.current = section
             setup.active = false
             await capture(Shot(name: name, size: window,
@@ -71,10 +71,6 @@ final class ShotsDelegate: NSObject, NSApplicationDelegate {
                                    .environmentObject(selection)
                                    .environmentObject(setup)))))
         }
-
-        await capture(Shot(name: "rewrite", size: NSSize(width: 700, height: 560),
-                           view: AnyView(environment(RewriteBackdrop())),
-                           chrome: false))
 
         await capture(Shot(name: "indicator", size: NSSize(width: 420, height: 260),
                            view: AnyView(IndicatorBackdrop()),
@@ -176,22 +172,11 @@ private struct ShotRoot: View {
         switch selection.current {
         case .overview:   OverviewPage()
         case .history:    HistoryPage()
+        case .rewrite:    RewritePage()
         case .openrouter: OpenRouterPage()
         case .settings:   SettingsPage()
         case .help:       HelpPage()
         }
-    }
-}
-
-/// The second-pass settings on their own, because the Settings page is
-/// taller than one screenshot.
-private struct RewriteBackdrop: View {
-    var body: some View {
-        RewriteCard()
-            .padding(24)
-            .frame(width: 700)
-            .background(Color(nsColor: .windowBackgroundColor))
-            .tint(accent)
     }
 }
 

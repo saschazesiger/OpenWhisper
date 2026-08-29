@@ -101,6 +101,9 @@ enum SelfTest {
         check(RewritePreset.custom.instruction.isEmpty, "the custom preset carries none")
         check(RewritePreset.allCases.allSatisfy { !$0.label.isEmpty && !$0.summary.isEmpty },
               "every preset is labelled and explained")
+        check(RewritePreset.allCases.filter { $0 != .custom }.allSatisfy {
+                  !$0.sample.before.isEmpty && !$0.sample.after.isEmpty && $0.sample.before != $0.sample.after
+              }, "every preset shows a before and after that differ")
 
         let framed = Rewrite.systemPrompt(for: "Remove filler words.")
         check(framed.contains("Remove filler words."), "the instruction reaches the prompt")

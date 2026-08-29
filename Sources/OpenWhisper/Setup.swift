@@ -466,9 +466,10 @@ private struct DoneStep: View {
                 }
             }
 
-            Text("One more thing worth knowing: Settings can send every transcript through a "
-                 + "model a second time — to strip filler words, fix the grammar, or follow an "
-                 + "instruction you write yourself. It is off until you turn it on.")
+            Text("One more thing worth knowing: the Rewrite page can send every transcript "
+                 + "through a model a second time — to strip filler words, fix the grammar, or "
+                 + "follow an instruction you write yourself, with a model of its own. It is off "
+                 + "until you turn it on.")
                 .font(.system(size: 12))
                 .fixedSize(horizontal: false, vertical: true)
 

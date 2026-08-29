@@ -100,6 +100,11 @@ struct OverviewPage: View {
                     Divider()
                     StatusRow(symbol: "creditcard", label: "OpenRouter",
                               value: creditLine, color: nil, busy: account.isChecking)
+                    Divider()
+                    StatusRow(symbol: "wand.and.stars", label: "Rewrite",
+                              value: preferences.rewriteEnabled
+                                  ? preferences.rewritePreset.label : "off",
+                              color: preferences.rewriteEnabled ? accent : nil)
                 }
             }
 
@@ -607,6 +612,7 @@ struct OpenRouterPage: View {
 
 struct SettingsPage: View {
     @EnvironmentObject var preferences: Preferences
+    @EnvironmentObject var selection: SectionSelection
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var notice: Notice?
 
@@ -658,7 +664,9 @@ struct SettingsPage: View {
                 }
             }
 
-            RewriteCard()
+            Card(title: "Second pass") {
+                RewriteSummaryRow { selection.current = .rewrite }
+            }
 
             Card(title: "After transcribing") {
                 SettingRow(label: "Insert at the cursor",

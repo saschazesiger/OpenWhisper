@@ -93,8 +93,8 @@ struct HelpPage: View {
             }
 
             Card(title: "The second pass") {
-                Text("Off by default. Switched on in Settings, every transcript is sent to a "
-                     + "model a second time with an instruction of your choosing — remove the "
+                Text("Off by default. Switched on on the Rewrite page, every transcript is sent "
+                     + "to a model a second time with an instruction of your choosing — remove the "
                      + "filler words, fix the grammar, make it a message, or something you wrote "
                      + "yourself.")
                     .font(.system(size: 12))
@@ -111,7 +111,7 @@ struct HelpPage: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Open Settings") { selection.current = .settings }
+                Button("Open the Rewrite page") { selection.current = .rewrite }
                     .controlSize(.small)
             }
 

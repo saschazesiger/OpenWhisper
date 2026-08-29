@@ -41,6 +41,35 @@ enum RewritePreset: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// A short before-and-after. Six lines of example explain these six
+    /// presets better than any amount of description.
+    var sample: (before: String, after: String) {
+        switch self {
+        case .fillers:
+            return ("So, um, I think we should, we should ship it on Friday, you know?",
+                    "I think we should ship it on Friday.")
+        case .grammar:
+            return ("yeah so the thing is the tests they fail when you run them twice which is "
+                    + "weird right",
+                    "The tests fail when you run them twice, which is odd.")
+        case .concise:
+            return ("I just wanted to quickly mention that I think it might be a good idea if we "
+                    + "maybe moved the meeting to Thursday.",
+                    "Let's move the meeting to Thursday.")
+        case .message:
+            return ("tell sarah the invoice is late again and we need it by friday",
+                    "Hi Sarah — the invoice is late again. Could you send it by Friday?")
+        case .bullets:
+            return ("We need to fix the login bug, update the docs and then cut a release.",
+                    "- Fix the login bug\n- Update the docs\n- Cut a release")
+        case .english:
+            return ("Ich schicke dir die Unterlagen heute Abend.",
+                    "I'll send you the documents tonight.")
+        case .custom:
+            return ("", "")
+        }
+    }
+
     /// What the model is actually told. Written as an order, not a wish:
     /// vague instructions are what make a model add a friendly preamble.
     var instruction: String {

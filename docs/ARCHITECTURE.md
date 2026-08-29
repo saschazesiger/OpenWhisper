@@ -49,7 +49,7 @@ used and the failure is reported — the flow never ends with nothing in the cli
 | `Recorder.swift` | `AVAudioEngine` to 16 kHz mono 16-bit, converted on the audio thread, plus the 44-byte WAV header. |
 | `OpenRouter.swift` | The model list, both requests, error mapping, and the cleanup that strips code fences and "Transcript:" prefixes. One `/models` call feeds two pickers: models that accept audio for dictation, all of them for rewriting. |
 | `Rewrite.swift` | The second pass: the six presets, and the frame put around whichever instruction is in force. |
-| `RewriteSettings.swift` | Its settings card, including the model sheet. |
+| `RewriteSettings.swift` | Its page — switch, instruction, example, model — and the line in Settings that leads there. |
 | `Dictation.swift` | The state machine and the only place that knows the whole flow. |
 | `Indicator.swift` | The floating badge — a non-activating panel that ignores the mouse so focus never moves. |
 | `MenuBar.swift` | The status item and its menu. The icon is the live state indicator. |
@@ -57,7 +57,7 @@ used and the failure is reported — the flow never ends with nothing in the cli
 | `History.swift` | Transcripts as JSON in Application Support. |
 | `System.swift` | Permissions, clipboard, synthetic paste, sounds, login item. |
 | `Status.swift` | Polls the two permissions so the interface never lies about them. |
-| `Window.swift`, `Pages.swift`, `Setup.swift`, `Help.swift`, `Design.swift` | The window: sidebar, five pages, the first-run flow, and the shared building blocks. |
+| `Window.swift`, `Pages.swift`, `Setup.swift`, `Help.swift`, `Design.swift` | The window: sidebar, six pages, the first-run flow, and the shared building blocks. |
 | `Catalog.swift` | The fetched model list and the account credit, shared by setup and settings. |
 | `Demo.swift` | Fixtures for the screenshot tool. Inert unless `OPENWHISPER_DEMO=1`. |
 

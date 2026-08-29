@@ -96,6 +96,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         for (title, section) in [("Overview", AppSection.overview),
                                  ("History", .history),
+                                 ("Rewrite", .rewrite),
                                  ("Settings", .settings),
                                  ("Help", .help)] {
             let item = NSMenuItem(title: title, action: #selector(openSection(_:)), keyEquivalent: "")

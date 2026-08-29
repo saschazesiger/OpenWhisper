@@ -5,13 +5,14 @@ import SwiftUI
 // that has to be explained, searched or changed lives here.
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case overview, history, openrouter, settings, help
+    case overview, history, rewrite, openrouter, settings, help
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .overview:   return "Overview"
         case .history:    return "History"
+        case .rewrite:    return "Rewrite"
         case .openrouter: return "OpenRouter"
         case .settings:   return "Settings"
         case .help:       return "Help"
@@ -22,6 +23,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview:   return "waveform"
         case .history:    return "clock.arrow.circlepath"
+        case .rewrite:    return "wand.and.stars"
         case .openrouter: return "sparkles"
         case .settings:   return "slider.horizontal.3"
         case .help:       return "questionmark.circle"
@@ -129,6 +131,7 @@ struct RootView: View {
         switch selection.current {
         case .overview:   OverviewPage()
         case .history:    HistoryPage()
+        case .rewrite:    RewritePage()
         case .openrouter: OpenRouterPage()
         case .settings:   SettingsPage()
         case .help:       HelpPage()

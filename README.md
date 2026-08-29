@@ -177,21 +177,23 @@ Dictation gives you what you said. Often that is not quite what you want written
 there are *ums* in it, the sentence restarts halfway, or you would rather it read like an
 email than like speech.
 
-Switch on **Rewrite** in Settings and every transcript takes one more step: it goes to a
-model with an instruction, and what comes back is what lands in your document.
+**Rewrite** has its own page in the sidebar. Switch it on and every transcript takes one
+more step: it goes to a model with an instruction, and what comes back is what lands in
+your document.
 
 <p align="center">
-  <img alt="The rewrite settings" src="docs/screenshots/rewrite.png" width="700">
+  <img alt="The Rewrite page" src="docs/screenshots/rewrite.png" width="900">
 </p>
 
 Six instructions are built in — remove filler words, fix grammar and flow, tighten, turn
-into a message, turn into bullet points, translate to English — and each one is shown in
-full, so you always know what the model is being told. Pick **Something else…** to write
-your own, or press *Start from this and write my own* to take a preset as a starting point.
+into a message, turn into bullet points, translate to English. Each one is shown in full,
+with a before-and-after example, so you always know what the model is being told. Pick
+**Something else…** to write your own, or press *Start from this and write my own* to take
+a preset as a starting point.
 
 | | |
 |---|---|
-| **Its own model** | Rewriting is a text job, so it can use a smaller and cheaper model than dictation — or the same one, if you would rather not think about it. Any text model on OpenRouter will do. |
+| **Its own model** | Picked separately, right on the page: any of the 350 text models on OpenRouter, or *Same as the transcription model* if you would rather not think about it. Rewriting only reads text, so a small model does it well and cheaply. |
 | **Never costs you words** | If the second request fails — no credit, model gone, no network — the plain transcript is used instead and the app says so. |
 | **Both versions kept** | History entries marked *rewritten* keep the original underneath. Expand one to see exactly what changed. |
 | **Off by default** | It doubles the number of requests, so it is yours to turn on. |
@@ -227,7 +229,7 @@ with a small model that is a fraction of a cent, and it is counted in the same f
 | **Push-to-talk key** | Any single modifier, Fn, or a key combination. Plus a pause switch for screen shares and games, and a cap that stops a stuck key from recording forever. |
 | **Spoken language** | Automatic, or name the language. Naming it helps a lot on short recordings and with proper nouns. |
 | **Style** | *Verbatim* keeps every word. *Clean* drops filler words, stutters and false starts. *Polished* also fixes grammar and flow for written text. |
-| **Rewrite** | The optional [second pass](#the-second-pass): a preset or your own instruction, and the model that carries it out. |
+| **Rewrite** | Lives on its own page: the [second pass](#the-second-pass) — a preset or your own instruction, and the model that carries it out. |
 | **Insert at the cursor** | On by default. Off means transcripts are only copied. |
 | **Put the old clipboard back** | Restores what you had copied, a second after pasting. |
 | **Sounds** | A short tick when recording starts and stops. |
