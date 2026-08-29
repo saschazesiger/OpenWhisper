@@ -1,0 +1,31 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show the toolchain
+        run: swiftc --version
+
+      - name: Run the self-tests
+        run: ./tests/run-tests.sh
+
+      - name: Build the app
+        run: ./build.sh "$RUNNER_TEMP/apps"
+
+      - name: Check the bundle
+        run: |
+          APP="$RUNNER_TEMP/apps/OpenWhisper.app"
+          test -x "$APP/Contents/MacOS/OpenWhisper"
+          test -f "$APP/Contents/Resources/AppIcon.icns"
+          lipo -info "$APP/Contents/MacOS/OpenWhisper"
+          codesign --verify --verbose=1 "$APP"
+          plutil -lint "$APP/Contents/Info.plist"

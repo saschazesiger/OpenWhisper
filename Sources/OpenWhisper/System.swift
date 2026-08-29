@@ -1,0 +1,141 @@
+import AppKit
+import AVFoundation
+import ApplicationServices
+import ServiceManagement
+
+// Everything the app needs from macOS itself: two permissions, the
+// clipboard, a synthetic paste, sounds, and the login item.
+
+// ---------------------------------------------------------------- Permissions
+
+enum Permissions {
+    // ---- Accessibility (needed for the hotkey and for pasting)
+
+    static var hasAccessibility: Bool { Demo.isOn || AXIsProcessTrusted() }
+
+    /// Shows the system's own "OpenWhisper would like to control this
+    /// computer" sheet. macOS only shows it once per app version; after
+    /// that the settings pane is the only way in, which is why every call
+    /// site also offers `openAccessibilitySettings`.
+    static func requestAccessibility() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
+    static func openAccessibilitySettings() {
+        open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    }
+
+    // ---- Microphone
+
+    static var microphone: AVAuthorizationStatus {
+        Demo.isOn ? .authorized : AVCaptureDevice.authorizationStatus(for: .audio)
+    }
+
+    static func requestMicrophone() async -> Bool {
+        await AVCaptureDevice.requestAccess(for: .audio)
+    }
+
+    static func openMicrophoneSettings() {
+        open("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
+    }
+
+    // ---- Keyboard (for the Fn key setting)
+
+    static func openKeyboardSettings() {
+        open("x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
+    }
+
+    private static func open(_ string: String) {
+        guard let url = URL(string: string) else { return }
+        NSWorkspace.shared.open(url)
+    }
+}
+
+// ---------------------------------------------------------------- Clipboard
+
+enum Clipboard {
+    static func copy(_ text: String) {
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(text, forType: .string)
+    }
+
+    static var current: String? { NSPasteboard.general.string(forType: .string) }
+
+    /// Types Command-V into whatever is in front.
+    ///
+    /// The wait matters: the user may still be lifting the hotkey when the
+    /// transcript arrives, and a synthetic V that lands while Option is
+    /// physically down becomes Option-Command-V — which pastes as plain text
+    /// in some apps and does nothing in others.
+    static func paste() {
+        waitForModifiersToClear()
+
+        guard let source = CGEventSource(stateID: .combinedSessionState) else { return }
+        let v: CGKeyCode = 9
+        let down = CGEvent(keyboardEventSource: source, virtualKey: v, keyDown: true)
+        let up = CGEvent(keyboardEventSource: source, virtualKey: v, keyDown: false)
+        down?.flags = .maskCommand
+        up?.flags = .maskCommand
+        down?.post(tap: .cghidEventTap)
+        up?.post(tap: .cghidEventTap)
+    }
+
+    private static func waitForModifiersToClear() {
+        let interesting: UInt64 = CGEventFlags.maskCommand.rawValue
+            | CGEventFlags.maskAlternate.rawValue
+            | CGEventFlags.maskControl.rawValue
+            | CGEventFlags.maskShift.rawValue
+            | CGEventFlags.maskSecondaryFn.rawValue
+
+        // Half a second at most: if a key really is stuck, pasting late is
+        // better than not pasting at all.
+        for _ in 0..<25 {
+            let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
+            if flags & interesting == 0 { break }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        Thread.sleep(forTimeInterval: 0.03)
+    }
+}
+
+// ---------------------------------------------------------------- Sound
+
+@MainActor
+enum Sounds {
+    /// Short, quiet, and different enough from each other to tell apart
+    /// without looking at the screen.
+    static func start() { play("Tink", volume: 0.35) }
+    static func stop() { play("Pop", volume: 0.30) }
+    static func failure() { play("Basso", volume: 0.35) }
+
+    private static func play(_ name: String, volume: Float) {
+        guard Preferences.shared.playSounds, let sound = NSSound(named: name) else { return }
+        sound.volume = volume
+        sound.play()
+    }
+}
+
+// ---------------------------------------------------------------- Login item
+
+enum LaunchAtLogin {
+    static var isEnabled: Bool {
+        SMAppService.mainApp.status == .enabled
+    }
+
+    /// Returns the error text if macOS refused, nil on success.
+    @discardableResult
+    static func set(_ enabled: Bool) -> String? {
+        do {
+            if enabled {
+                if SMAppService.mainApp.status != .enabled { try SMAppService.mainApp.register() }
+            } else {
+                if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+}

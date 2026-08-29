@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"
+     role="img" aria-label="OpenWhisper">
+  <title>OpenWhisper</title>
+  <desc>A microphone on a deep indigo tile, framed by two sound arcs.</desc>
+
+  <defs>
+    <!-- Tile: indigo into night blue. Dark enough that the light microphone
+         still separates cleanly at 16 px in the Dock. -->
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0"    stop-color="#4338ca"/>
+      <stop offset="0.52" stop-color="#221d5c"/>
+      <stop offset="1"    stop-color="#0b1120"/>
+    </linearGradient>
+
+    <!-- Capsule: violet into sky. The only saturated shape, so the eye
+         lands on the microphone first. -->
+    <linearGradient id="capsule" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#c4b5fd"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <filter id="lift" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#020617" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" rx="114" fill="url(#tile)"/>
+  <rect width="512" height="512" rx="114" fill="url(#sheen)"/>
+
+  <!-- Sound arcs. Drawn first so the microphone sits on top of them. -->
+  <g fill="none" stroke="#818cf8" stroke-linecap="round" opacity="0.85">
+    <path d="M112 196 A 60 60 0 0 0 112 292" stroke-width="20"/>
+    <path d="M400 196 A 60 60 0 0 1 400 292" stroke-width="20"/>
+  </g>
+
+  <g filter="url(#lift)">
+    <!-- Capsule -->
+    <rect x="200" y="90" width="112" height="200" rx="56" fill="url(#capsule)"/>
+    <!-- Pickup bracket -->
+    <path d="M150 244 A 106 106 0 0 0 362 244" fill="none" stroke="#e2e8f0"
+          stroke-width="22" stroke-linecap="round"/>
+    <!-- Stem and base -->
+    <rect x="243" y="336" width="26" height="52" rx="13" fill="#e2e8f0"/>
+    <rect x="186" y="388" width="140" height="26" rx="13" fill="#e2e8f0"/>
+  </g>
+</svg>

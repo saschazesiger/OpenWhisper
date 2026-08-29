@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 200" width="880" height="200"
+     role="img" aria-label="OpenWhisper — hold a key, speak, the text appears">
+  <title>OpenWhisper</title>
+
+  <defs>
+    <linearGradient id="wtile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0"    stop-color="#4338ca"/>
+      <stop offset="0.52" stop-color="#221d5c"/>
+      <stop offset="1"    stop-color="#0b1120"/>
+    </linearGradient>
+    <linearGradient id="wcapsule" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#c4b5fd"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- The banner brings its own dark plate: light type on transparency
+       would vanish in GitHub's light theme. -->
+  <rect width="880" height="200" rx="26" fill="#0b1120"/>
+
+  <!-- The mark from logo.svg, scaled to 140 x 140 (factor 0.2734). -->
+  <g transform="translate(30,30) scale(0.2734)">
+    <rect width="512" height="512" rx="114" fill="url(#wtile)"/>
+    <g fill="none" stroke="#818cf8" stroke-linecap="round" opacity="0.85">
+      <path d="M112 196 A 60 60 0 0 0 112 292" stroke-width="20"/>
+      <path d="M400 196 A 60 60 0 0 1 400 292" stroke-width="20"/>
+    </g>
+    <rect x="200" y="90" width="112" height="200" rx="56" fill="url(#wcapsule)"/>
+    <path d="M150 244 A 106 106 0 0 0 362 244" fill="none" stroke="#e2e8f0"
+          stroke-width="22" stroke-linecap="round"/>
+    <rect x="243" y="336" width="26" height="52" rx="13" fill="#e2e8f0"/>
+    <rect x="186" y="388" width="140" height="26" rx="13" fill="#e2e8f0"/>
+  </g>
+
+  <text x="200" y="92"
+        font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif"
+        font-size="56" font-weight="700" fill="#f1f5f9" letter-spacing="-1">Open<tspan fill="#a78bfa">Whisper</tspan></text>
+  <text x="202" y="130"
+        font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif"
+        font-size="22" fill="#94a3b8">Hold a key, speak, and the text lands where your cursor is.</text>
+  <text x="202" y="162"
+        font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="17" fill="#64748b">macOS menu bar  ·  push to talk  ·  OpenRouter</text>
+</svg>

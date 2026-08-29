@@ -1,0 +1,106 @@
+name: Release
+
+# Tag a commit and the finished app appears on the releases page:
+#
+#     git tag v1.0.0 && git push --tags
+#
+# Signing is optional. Without a certificate the app is ad-hoc signed and
+# users click through one warning on first launch (the release notes explain
+# it). With the four secrets below set, the app is signed and notarised and
+# there is no warning at all:
+#
+#     MACOS_CERTIFICATE          base64 of a Developer ID .p12
+#     MACOS_CERTIFICATE_PASSWORD its password
+#     MACOS_IDENTITY             e.g. "Developer ID Application: Jane Doe (ABCDE12345)"
+#     NOTARY_APPLE_ID / NOTARY_TEAM_ID / NOTARY_PASSWORD  for notarytool
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    # `secrets` cannot be used in a step's `if`, but it can be used here —
+    # so the two optional stages are gated on plain strings.
+    env:
+      HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
+      HAS_NOTARY: ${{ secrets.NOTARY_APPLE_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Take the version from the tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          [ -n "$VERSION" ] || VERSION="$(cat VERSION)"
+          echo "$VERSION" > VERSION
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Run the self-tests
+        run: ./tests/run-tests.sh
+
+      - name: Import the signing certificate
+        if: env.HAS_CERTIFICATE == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          echo "$CERTIFICATE" | base64 --decode > /tmp/certificate.p12
+          security create-keychain -p actions build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p actions build.keychain
+          security import /tmp/certificate.p12 -k build.keychain \
+              -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k actions build.keychain
+          rm /tmp/certificate.p12
+
+      - name: Build the disk image
+        env:
+          MACOS_IDENTITY: ${{ secrets.MACOS_IDENTITY }}
+        run: ./package.sh
+
+      - name: Notarise
+        if: env.HAS_NOTARY == 'true'
+        env:
+          APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: |
+          xcrun notarytool submit "dist/OpenWhisper-$VERSION.dmg" \
+              --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$PASSWORD" --wait
+          xcrun stapler staple "dist/OpenWhisper-$VERSION.dmg"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > /tmp/notes.md <<'NOTES'
+          ## Install
+
+          1. Download `OpenWhisper-VERSION.dmg` below.
+          2. Open it and drag OpenWhisper onto Applications.
+          3. Open OpenWhisper from your Applications folder.
+
+          The first launch shows *"Apple could not verify OpenWhisper is free of
+          malware"* — this build is not signed with a paid Apple certificate.
+          Click **Done**, open **System Settings → Privacy & Security**, scroll
+          down and press **Open Anyway**. Once, and never again.
+
+          Prefer one command instead?
+
+          ```bash
+          curl -fsSL https://raw.githubusercontent.com/saschazesiger/OpenWhisper/main/install.sh | bash
+          ```
+
+          Requires macOS 13 or later. Universal — Apple Silicon and Intel.
+          NOTES
+          sed -i '' "s/VERSION/$VERSION/g" /tmp/notes.md
+          gh release create "v$VERSION" \
+              "dist/OpenWhisper-$VERSION.dmg" \
+              "dist/OpenWhisper-$VERSION.zip" \
+              --title "OpenWhisper $VERSION" \
+              --notes-file /tmp/notes.md
