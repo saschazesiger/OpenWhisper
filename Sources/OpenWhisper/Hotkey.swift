@@ -249,8 +249,11 @@ final class HotkeyMonitor {
     }
 
     private func install() {
-        guard Permissions.hasAccessibility else {
+        guard Permissions.hasAccessibility || Permissions.canListenToEvents else {
             lastError = "Accessibility permission is missing."
+            Log.write("tap not created: not trusted "
+                      + "(accessibility=\(Permissions.hasAccessibility) "
+                      + "inputMonitoring=\(Permissions.canListenToEvents))")
             return
         }
 
@@ -276,6 +279,7 @@ final class HotkeyMonitor {
         ) else {
             lastError = "macOS refused the keyboard tap. Removing and re-adding OpenWhisper "
                       + "under Accessibility usually fixes it."
+            Log.write("tap refused by macOS although the app looks trusted")
             return
         }
 
@@ -284,6 +288,7 @@ final class HotkeyMonitor {
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         lastError = nil
+        Log.write("key tap installed for \(hotkey.label)")
     }
 
     private func check() {
@@ -325,6 +330,7 @@ final class HotkeyMonitor {
         // the classic "it worked yesterday" bug report.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if type == .tapDisabledByTimeout { timeoutRecoveries += 1 }
+            Log.write("macOS disabled the tap (\(type == .tapDisabledByTimeout ? "timeout" : "user input")) — re-enabling")
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             if isHeld { releaseNow() }
             return Unmanaged.passUnretained(event)

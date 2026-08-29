@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CoreGraphics
 import ApplicationServices
 import ServiceManagement
 
@@ -24,6 +25,20 @@ enum Permissions {
 
     static func openAccessibilitySettings() {
         open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    }
+
+    // ---- Input monitoring (the other half of a keyboard tap)
+
+    /// Listening to keys has its own permission since Catalina. Being
+    /// trusted for Accessibility normally covers it, but when the two
+    /// disagree the app should be able to say which one is missing.
+    static var canListenToEvents: Bool { CGPreflightListenEventAccess() }
+
+    @discardableResult
+    static func requestListenAccess() -> Bool { CGRequestListenEventAccess() }
+
+    static func openInputMonitoringSettings() {
+        open("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
     }
 
     // ---- Microphone

@@ -10,6 +10,16 @@ struct HelpPage: View {
     @EnvironmentObject var selection: SectionSelection
     @EnvironmentObject var status: SystemStatus
 
+    private var microphoneWord: String {
+        switch status.microphone {
+        case .authorized:    return "granted"
+        case .denied:        return "denied"
+        case .restricted:    return "restricted"
+        case .notDetermined: return "never asked"
+        @unknown default:    return "unknown"
+        }
+    }
+
     var body: some View {
         Page(title: "Help",
              subtitle: "How it works, what it costs, and what to do when it does not.") {
@@ -169,6 +179,52 @@ struct HelpPage: View {
                 Trouble(question: "“Out of credit”",
                         answer: "OpenRouter accounts are prepaid. Top up at openrouter.ai/credits; "
                               + "the OpenRouter page in this app shows what is left.")
+            }
+
+            Card(title: "Diagnostics") {
+                Text("What the app asked macOS, and what macOS answered. Worth a look when a "
+                     + "permission is switched on but nothing happens — and worth pasting into "
+                     + "an issue.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                StatusRow(symbol: "hand.raised", label: "Accessibility",
+                          value: status.accessibility ? "granted" : "missing",
+                          color: status.accessibility ? accent : .orange)
+                Divider()
+                StatusRow(symbol: "keyboard", label: "Input monitoring",
+                          value: Permissions.canListenToEvents ? "granted" : "missing",
+                          color: Permissions.canListenToEvents ? accent : .orange)
+                Divider()
+                StatusRow(symbol: "mic", label: "Microphone",
+                          value: microphoneWord,
+                          color: status.microphone == .authorized ? accent : .orange)
+                Divider()
+                StatusRow(symbol: "bolt.horizontal", label: "Key tap",
+                          value: status.hotkeyRunning ? "listening" : "not listening",
+                          color: status.hotkeyRunning ? accent : .red)
+                if let trouble = HotkeyMonitor.shared.lastError {
+                    Text(trouble)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                HStack {
+                    Button {
+                        Clipboard.copy(Log.snapshot())
+                    } label: { Label("Copy diagnostics", systemImage: "doc.on.doc") }
+                        .controlSize(.small)
+                    Button("Show the log") {
+                        NSWorkspace.shared.activateFileViewerSelecting([Log.url])
+                    }
+                    .controlSize(.small)
+                    Spacer()
+                }
+                Text("The log records permission states and errors only — never a transcript.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
             }
 
             Card(title: "About") {

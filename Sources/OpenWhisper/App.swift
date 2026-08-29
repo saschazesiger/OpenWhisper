@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         MenuBar.shared.install()
         SystemStatus.shared.start()
+        Log.startup()
         Dictation.shared.attach()
 
         // A first run has nothing to work with, so say so straight away

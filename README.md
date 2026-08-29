@@ -96,8 +96,12 @@ cd OpenWhisper
 ```
 
 Needs only the Xcode command line tools (`xcode-select --install`), not Xcode. The build
-signs the app ad-hoc with the microphone entitlement from `packaging/` — without it macOS
-refuses the microphone before it can even ask you.
+signs the app with the microphone entitlement from `packaging/` — without it macOS refuses
+the microphone before it can even ask you.
+
+If you plan to rebuild often, run `./tools/make-signing-cert.sh` once first. It creates a
+self-signed certificate in your keychain, which gives every build the same identity — and
+macOS keeps the permissions you granted instead of quietly dropping them on each rebuild.
 
 ---
 
@@ -293,6 +297,7 @@ The full list is in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md).
 ./package.sh            # builds the .dmg and .zip in dist/
 ./tools/make-shots.sh   # regenerates every screenshot in this README
 ./assets/make-icon.sh   # rebuilds AppIcon.icns from logo.svg
+./tools/make-signing-cert.sh   # once: a stable identity, so permissions survive rebuilds
 ```
 
 Everything uses `swiftc` and what macOS already ships. There is no Xcode project, no

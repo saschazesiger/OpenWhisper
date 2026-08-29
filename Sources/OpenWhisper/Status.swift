@@ -33,8 +33,17 @@ final class SystemStatus: ObservableObject {
         let running = HotkeyMonitor.shared.isRunning
         // Only publish real changes: a redraw every two seconds would fight
         // with typing in the settings fields.
-        if accessibility != self.accessibility { self.accessibility = accessibility }
-        if microphone != self.microphone { self.microphone = microphone }
-        if running != hotkeyRunning { hotkeyRunning = running }
+        if accessibility != self.accessibility {
+            self.accessibility = accessibility
+            Log.write("accessibility -> \(accessibility ? "granted" : "missing")")
+        }
+        if microphone != self.microphone {
+            self.microphone = microphone
+            Log.write("microphone -> \(microphone.rawValue)")
+        }
+        if running != hotkeyRunning {
+            hotkeyRunning = running
+            Log.write("key tap -> \(running ? "listening" : "not listening")")
+        }
     }
 }

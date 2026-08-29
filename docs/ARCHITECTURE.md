@@ -57,6 +57,7 @@ used and the failure is reported — the flow never ends with nothing in the cli
 | `History.swift` | Transcripts as JSON in Application Support. |
 | `System.swift` | Permissions, clipboard, synthetic paste, sounds, login item. |
 | `Status.swift` | Polls the two permissions so the interface never lies about them. |
+| `Log.swift` | A short technical log at `~/Library/Logs/OpenWhisper.log`, and the diagnostics block behind the Help page's copy button. Permission states and errors only — never a transcript. |
 | `Window.swift`, `Pages.swift`, `Setup.swift`, `Help.swift`, `Design.swift` | The window: sidebar, six pages, the first-run flow, and the shared building blocks. |
 | `Catalog.swift` | The fetched model list and the account credit, shared by setup and settings. |
 | `Demo.swift` | Fixtures for the screenshot tool. Inert unless `OPENWHISPER_DEMO=1`. |

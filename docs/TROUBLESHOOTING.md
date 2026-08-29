@@ -48,13 +48,40 @@ Two things that make this worse, both worth checking:
 
 ### Rebuilding from source without losing it every time
 
-Sign each build with the same certificate instead of ad-hoc, and macOS keeps the
-permission. A self-signed one is enough — Keychain Access → Certificate Assistant → *Create
-a Certificate…*, type **Code Signing** — and then:
+This is worth doing once if you build the app yourself. macOS decides what an app *is* from
+its signature. Ad hoc, that means a hash of the build:
+
+```
+designated => cdhash H"06eed750..."
+```
+
+so the next build is a different app and every permission stops matching. Signed with a
+certificate — any certificate, self-signed is fine, this is about identity and not about
+trust — it becomes:
+
+```
+designated => identifier "com.saschazesiger.OpenWhisper" and certificate leaf = H"ecfa28d5..."
+```
+
+which never changes. One command creates such a certificate in your login keychain, and
+`build.sh` picks it up on its own from then on:
 
 ```bash
-MACOS_IDENTITY="My Code Signing Cert" ./build.sh
+./tools/make-signing-cert.sh
 ```
+
+No Apple developer account, no administrator password. You will have to grant the
+permissions one final time after the first build that uses it, because the identity has
+changed — and never again after that.
+
+## What to send when reporting a problem
+
+The Help page has a **Diagnostics** card with a *Copy diagnostics* button. It contains the
+version, both permission states, whether the key tap is listening and what the last error
+was — everything needed to tell these cases apart, and no transcript.
+
+The app also keeps a short log at `~/Library/Logs/OpenWhisper.log`, reachable from the same
+card. It records permission changes, tap installs and failures, and nothing you dictated.
 
 ## OpenWhisper is not in the Microphone list, and cannot be added
 

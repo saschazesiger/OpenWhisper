@@ -88,12 +88,38 @@ PLIST
 # and it does so before the permission dialog would appear — which leaves
 # the user with an app that is missing from the Microphone list and no way
 # to add it.
-# MACOS_IDENTITY is optional and worth setting if you rebuild often. An
-# ad-hoc signature has no stable identity, so every rebuild looks like a
-# different app to macOS and the Accessibility permission has to be granted
-# again. Signing with the same certificate every time — even a self-signed
-# one from Keychain Access — keeps the permission across rebuilds.
-IDENTITY="${MACOS_IDENTITY:--}"
+# Which identity to sign with, in order of preference:
+#
+#   1. MACOS_IDENTITY, if set — a Developer ID for a real release.
+#   2. The local certificate from tools/make-signing-cert.sh, if it exists.
+#   3. Ad hoc.
+#
+# The difference matters more than it looks. An ad-hoc signature makes the
+# designated requirement a hash of the build:
+#
+#     designated => cdhash H"06eed750..."
+#
+# so every rebuild is a different app to macOS, and every permission granted
+# under Privacy & Security stops matching — silently, with the switch still
+# on. Any certificate, even self-signed, makes it:
+#
+#     designated => identifier "com.saschazesiger.OpenWhisper"
+#                   and certificate leaf = H"ecfa28d5..."
+#
+# which stays the same for every build you ever make.
+LOCAL_CERT="OpenWhisper Local Signing"
+IDENTITY="${MACOS_IDENTITY:-}"
+if [[ -z "$IDENTITY" ]] && security find-certificate -c "$LOCAL_CERT" >/dev/null 2>&1; then
+    IDENTITY="$LOCAL_CERT"
+fi
+IDENTITY="${IDENTITY:--}"
+
+if [[ "$IDENTITY" == "-" ]]; then
+    echo "signing ad hoc - permissions will need granting again after every rebuild;"
+    echo "  run ./tools/make-signing-cert.sh once to stop that"
+else
+    echo "signing as: $IDENTITY"
+fi
 
 codesign --force --deep --sign "$IDENTITY" --options runtime \
     --entitlements "$ROOT/packaging/OpenWhisper.entitlements" "$APP" >/dev/null 2>&1 \
