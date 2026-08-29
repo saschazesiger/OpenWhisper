@@ -245,7 +245,11 @@ struct BlockerCard: View {
         case .accessibilityMissing:
             return "Without it the hotkey cannot see your key at all, and transcripts can only be "
                  + "copied instead of inserted. Add OpenWhisper under Privacy & Security → "
-                 + "Accessibility; the app notices within two seconds."
+                 + "Accessibility; the app notices within two seconds.\n\n"
+                 + "If the switch there already looks on, it belongs to an older copy of the app: "
+                 + "macOS ties this permission to one exact build, and a new version is a new "
+                 + "build. Select OpenWhisper, press –, then + and pick it again from "
+                 + "Applications."
         }
     }
 
@@ -275,6 +279,8 @@ struct BlockerCard: View {
                 status.refresh()
             }
         case .accessibilityMissing:
+            // The dialog first: it is what puts the app into the list.
+            Permissions.requestAccessibility()
             Permissions.openAccessibilitySettings()
         }
     }

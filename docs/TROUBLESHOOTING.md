@@ -13,26 +13,48 @@ The bottom of the sidebar always shows the truth:
 
 Anything red or orange there is the answer to almost every question below.
 
-## Holding the key does nothing
+## Holding the key does nothing, or the Accessibility switch is on but the app says it is missing
 
-Accessibility permission is missing. The most common reason is that it was granted to an
-*older copy* of the app: macOS ties the permission to the exact binary, and every new
-version is a new binary as far as it is concerned.
+These two are the same problem, and it is worth understanding once, because it comes back
+after every update.
+
+macOS ties the Accessibility permission to **one exact build of one exact copy** of the app.
+An app that is not signed with a paid Apple certificate is identified by a hash of its
+contents, so any change — a new release, a rebuild from source — produces something macOS
+considers a different app. The old entry stays in the list with its switch still on, and it
+now refers to a build that no longer exists.
+
+The fix:
 
 1. **System Settings → Privacy & Security → Accessibility**
 2. Select OpenWhisper, press **–**
-3. Press **+**, choose OpenWhisper from Applications
+3. Press **+**, choose OpenWhisper from your Applications folder
 4. Make sure the switch is on
 
 No restart is needed — the app notices within two seconds.
 
-If it still does nothing, reset the permission entirely:
+Two things that make this worse, both worth checking:
+
+- **Several copies of the app.** A copy left in `~/Downloads`, on the mounted disk image, or
+  in a build folder is a different app to macOS. Keep one, in `/Applications`, and delete
+  the rest.
+- **A stale entry that will not go away.** Clear every entry for the app and start over:
+
+  ```bash
+  tccutil reset Accessibility com.saschazesiger.OpenWhisper
+  ```
+
+  Then open OpenWhisper, which asks again, and switch it on.
+
+### Rebuilding from source without losing it every time
+
+Sign each build with the same certificate instead of ad-hoc, and macOS keeps the
+permission. A self-signed one is enough — Keychain Access → Certificate Assistant → *Create
+a Certificate…*, type **Code Signing** — and then:
 
 ```bash
-tccutil reset Accessibility com.saschazesiger.OpenWhisper
+MACOS_IDENTITY="My Code Signing Cert" ./build.sh
 ```
-
-Then reopen the app and grant it again.
 
 ## OpenWhisper is not in the Microphone list, and cannot be added
 

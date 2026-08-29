@@ -35,6 +35,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // instead of letting the user press a key that cannot do anything.
         if !Preferences.shared.isConfigured {
             MainWindow.shared.startSetup()
+        } else if !Permissions.hasAccessibility {
+            // Set up, but the key cannot be seen. The system dialog is worth
+            // one appearance here: it also puts the app into the
+            // Accessibility list, so all that is left is the switch.
+            Permissions.requestAccessibility()
+            MainWindow.shared.open(section: .overview)
         }
     }
 

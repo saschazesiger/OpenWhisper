@@ -88,7 +88,14 @@ PLIST
 # and it does so before the permission dialog would appear — which leaves
 # the user with an app that is missing from the Microphone list and no way
 # to add it.
-codesign --force --deep --sign - --options runtime \
+# MACOS_IDENTITY is optional and worth setting if you rebuild often. An
+# ad-hoc signature has no stable identity, so every rebuild looks like a
+# different app to macOS and the Accessibility permission has to be granted
+# again. Signing with the same certificate every time — even a self-signed
+# one from Keychain Access — keeps the permission across rebuilds.
+IDENTITY="${MACOS_IDENTITY:--}"
+
+codesign --force --deep --sign "$IDENTITY" --options runtime \
     --entitlements "$ROOT/packaging/OpenWhisper.entitlements" "$APP" >/dev/null 2>&1 \
     || echo "warning: could not sign the app" >&2
 

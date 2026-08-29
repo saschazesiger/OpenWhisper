@@ -55,6 +55,14 @@ struct HelpPage: View {
                      + "it starts listening within a couple of seconds.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                Text("If the switch looks on but this page still says missing, the permission "
+                     + "belongs to an older copy. macOS ties it to one exact build, so replacing "
+                     + "the app — a new version, or a rebuild from source — invalidates it while "
+                     + "leaving the switch looking untouched. Remove the entry with – and add the "
+                     + "app again with +.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Card(title: "About the Fn key") {
