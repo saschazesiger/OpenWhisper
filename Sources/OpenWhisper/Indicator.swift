@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 // The small badge that appears while dictating.
@@ -23,19 +24,41 @@ final class Indicator {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         place(panel)
-        panel.alphaValue = 1
+
+        guard !panel.isVisible else {
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+            return
+        }
+
+        // Rises into place rather than appearing. Two tenths of a second is
+        // long enough to read as movement and short enough that the badge is
+        // already there when the first word is spoken.
+        let resting = panel.frame.origin
+        panel.alphaValue = 0
+        panel.setFrameOrigin(NSPoint(x: resting.x, y: resting.y - 8))
         panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+            panel.animator().setFrameOrigin(resting)
+        }
     }
 
     func hide(after seconds: Double = 0) {
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let panel = self?.panel else { return }
+            let resting = panel.frame.origin
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.25
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
                 panel.animator().alphaValue = 0
+                panel.animator().setFrameOrigin(NSPoint(x: resting.x, y: resting.y - 6))
             } completionHandler: {
                 panel.orderOut(nil)
+                panel.setFrameOrigin(resting)
             }
         }
         hideWork = work
@@ -44,15 +67,21 @@ final class Indicator {
 
     private func makePanel() -> NSPanel {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 260, height: 52),
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 44),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
-        panel.appearance = NSAppearance(named: .aqua)
+        // The badge is a dark overlay on someone's desktop rather than part
+        // of the app's own light interface, so it brings its own appearance.
+        // It also makes the system-drawn spinner come out white.
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.isFloatingPanel = true
         panel.level = .statusBar
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        // The window is mostly empty space around a small pill; a window
+        // shadow would be drawn from a stale alpha mask and leave ghosts
+        // behind as the pill changes size. SwiftUI draws the shadow instead.
+        panel.hasShadow = false
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary,
@@ -88,109 +117,102 @@ struct IndicatorView: View {
 
     var body: some View {
         IndicatorBadge(state: dictation.state, level: dictation.level, elapsed: dictation.elapsed)
+            // The panel is wider than the pill so the widest state fits; the
+            // pill sits in the middle of it.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 /// The badge itself, driven by plain values so it can also be drawn for the
 /// documentation without a live recording.
+///
+/// Deliberately tiny. It appears over whatever the user is actually doing,
+/// so it says the one thing they need — the microphone is open, the text is
+/// on its way — and nothing else. The word count and the errors have a
+/// window and a menu to live in.
 struct IndicatorBadge: View {
     var state: DictationState
     var level: Float = 0
     var elapsed: TimeInterval = 0
 
     var body: some View {
-        HStack(spacing: 11) {
-            icon
-            content
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 14)
-        .frame(width: 260, height: 52)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-        )
-        .animation(.easeOut(duration: 0.18), value: state)
-    }
-
-    @ViewBuilder
-    private var icon: some View {
-        switch state {
-        case .recording:
-            ZStack {
-                Circle().fill(recordingRed.opacity(0.20)).frame(width: 26, height: 26)
-                Circle().fill(recordingRed).frame(width: 10, height: 10)
-            }
-        case .transcribing, .polishing:
-            ProgressView().controlSize(.small).frame(width: 26)
-        case .done:
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 20)).foregroundStyle(accent).frame(width: 26)
-        case .failed:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 18)).foregroundStyle(.orange).frame(width: 26)
-        case .idle:
-            Image(systemName: "mic").font(.system(size: 18)).frame(width: 26)
-        }
+        content
+            .padding(.horizontal, state.isRecording ? 12 : 11)
+            // A minimum width so the short states still read as a pill
+            // rather than a button.
+            .frame(minWidth: 46, minHeight: 28, maxHeight: 28)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule(style: .continuous).fill(Color.black.opacity(0.17)))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+            )
+            .shadow(color: .black.opacity(0.30), radius: 10, y: 4)
+            .animation(.spring(response: 0.3, dampingFraction: 0.82), value: state)
     }
 
     @ViewBuilder
     private var content: some View {
         switch state {
         case .recording:
-            VStack(alignment: .leading, spacing: 5) {
-                Meter(level: level)
-                Text("Listening · \(Int(elapsed)) s")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-            }
-        case .transcribing:
-            Text("Transcribing…").font(.system(size: 13, weight: .medium))
-        case .polishing:
-            Text("Rewriting…").font(.system(size: 13, weight: .medium))
-        case .done(let message):
-            Text(message)
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+            Meter(level: level)
+        case .transcribing, .polishing:
+            ProgressView()
+                .controlSize(.small)
+                .scaleEffect(0.72)
+                .frame(width: 16, height: 16)
+        case .done:
+            Image(systemName: "checkmark")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(height: 16)
         case .failed(let message):
-            Text(message)
-                .font(.system(size: 11.5))
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.orange)
+                Text(message)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: 240)
         case .idle:
-            Text("Ready").font(.system(size: 13, weight: .medium))
+            Image(systemName: "mic.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.8))
+                .frame(height: 16)
         }
     }
 }
 
-/// Eleven bars driven by the live input level. Purely cosmetic, but it is
-/// the only way to tell "the microphone hears me" from "the microphone is
-/// muted" without saying a word twice.
+/// Seven bars driven by the live input level — the only thing in the badge
+/// while recording. Cosmetic, but it is the difference between "the
+/// microphone hears me" and "the microphone is muted", without saying a word
+/// twice to find out.
 private struct Meter: View {
     var level: Float
 
     var body: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<11, id: \.self) { index in
+        HStack(spacing: 2.5) {
+            ForEach(0..<7, id: \.self) { index in
                 Capsule()
-                    .fill(recordingRed.opacity(height(index) > 3 ? 0.95 : 0.30))
-                    .frame(width: 3, height: height(index))
+                    .fill(Color.white.opacity(height(index) > 4 ? 0.95 : 0.45))
+                    .frame(width: 2.5, height: height(index))
             }
         }
-        .frame(height: 18, alignment: .center)
-        .animation(.linear(duration: 0.08), value: level)
+        .frame(height: 16, alignment: .center)
+        .animation(.easeOut(duration: 0.09), value: level)
     }
 
-    /// Middle bars react more than the outer ones, which reads as a voice
-    /// rather than a progress bar.
+    /// The middle bars react more than the outer ones, which reads as a
+    /// voice rather than a progress bar.
     private func height(_ index: Int) -> CGFloat {
-        let centred = 1 - abs(Double(index) - 5) / 6.5
-        let value = Double(level) * (0.45 + centred)
-        return max(3, min(18, CGFloat(value * 20)))
+        let centred = 1 - abs(Double(index) - 3) / 4.2
+        let value = Double(level) * (0.4 + centred)
+        return max(3, min(16, CGFloat(value * 17)))
     }
 }

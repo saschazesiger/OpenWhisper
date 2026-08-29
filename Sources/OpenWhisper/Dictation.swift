@@ -259,7 +259,7 @@ final class Dictation: ObservableObject {
 
         if let failure = outcome.rewriteFailure {
             lastError = "The rewrite failed, so the plain transcript was used. \(failure)"
-            state = .done("Rewrite failed — plain transcript used")
+            state = .failed("Rewrite failed — transcript inserted")
             Indicator.shared.hide(after: 2.4)
             resetLater(after: 2.6)
             return

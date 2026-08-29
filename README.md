@@ -45,7 +45,7 @@ and pay per recording. A minute of speech usually costs less than a cent.
 | | |
 |---|---|
 | **1. Hold** | Press and hold your key — the right Command key unless you change it. A small badge appears and the microphone opens. |
-| **2. Speak** | Talk normally. The bars follow your voice, so you can see you are being heard. |
+| **2. Speak** | Talk normally. A small pill appears near the bottom of the screen with a live level meter, so you can see you are being heard. |
 | **3. Let go** | The recording goes to OpenRouter, comes back as text, lands on the clipboard, and is pasted at your cursor. |
 
 Optionally, a fourth thing happens in between: a [second pass](#the-second-pass) that sends
@@ -53,7 +53,7 @@ the transcript through a model again — to strip filler words, fix the grammar,
 instruction you wrote yourself.
 
 <p align="center">
-  <img alt="The recording badge in its three states" src="docs/screenshots/indicator.png" width="420">
+  <img alt="The recording badge in its four states" src="docs/screenshots/indicator.png" width="400">
 </p>
 
 Nothing is recorded unless the key is down. Let go, and the microphone closes.

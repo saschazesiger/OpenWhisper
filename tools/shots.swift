@@ -28,6 +28,8 @@ private struct Shot {
     var view: AnyView
     /// Window frame with title bar, or just the content.
     var chrome = true
+    /// The badge is drawn dark on purpose; every window is light.
+    var appearance: NSAppearance.Name = .aqua
 }
 
 @MainActor
@@ -72,9 +74,9 @@ final class ShotsDelegate: NSObject, NSApplicationDelegate {
                                    .environmentObject(setup)))))
         }
 
-        await capture(Shot(name: "indicator", size: NSSize(width: 420, height: 260),
+        await capture(Shot(name: "indicator", size: NSSize(width: 400, height: 240),
                            view: AnyView(IndicatorBackdrop()),
-                           chrome: false))
+                           chrome: false, appearance: .darkAqua))
 
         NSApp.terminate(nil)
     }
@@ -102,7 +104,7 @@ final class ShotsDelegate: NSObject, NSApplicationDelegate {
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered, defer: false)
             window.title = "OpenWhisper"
-            window.appearance = NSAppearance(named: .aqua)
+            window.appearance = NSAppearance(named: shot.appearance)
             window.contentView = NSHostingView(rootView: shot.view)
             // Placed far off any screen: the window has to be on screen for
             // AppKit to lay it out, but nobody needs to watch it happen.
@@ -193,10 +195,11 @@ private struct IndicatorBackdrop: View {
             VStack(spacing: 14) {
                 IndicatorBadge(state: .recording, level: 0.62, elapsed: 7)
                 IndicatorBadge(state: .polishing)
-                IndicatorBadge(state: .done("23 words inserted"))
+                IndicatorBadge(state: .done("done"))
+                IndicatorBadge(state: .failed("Too short — hold the key while you speak."))
             }
         }
-        .frame(width: 420, height: 260)
+        .frame(width: 400, height: 240)
     }
 }
 
