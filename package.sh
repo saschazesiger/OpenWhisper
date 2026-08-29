@@ -15,16 +15,22 @@ DIST="dist"
 rm -rf "$DIST"
 mkdir -p "$DIST"
 
-./build.sh "$STAGE" >/dev/null
+# Explicitly ad hoc unless a real identity was named. build.sh would
+# otherwise pick up the local development certificate, and a release signed
+# with a key that exists on exactly one machine can never be reproduced —
+# nor updated by CI without breaking every permission its users granted.
+MACOS_IDENTITY="${MACOS_IDENTITY:--}" ./build.sh "$STAGE" >/dev/null
 echo "built OpenWhisper.app ($(du -sh "$STAGE/OpenWhisper.app" | cut -f1))"
 
-# ---- Signing, if a Developer ID is available.
+# ---- Signing, if an identity is available.
 #
-# Without one the app is ad-hoc signed and macOS shows a warning on first
-# launch; the README explains the two clicks around it. With one, set
-# MACOS_IDENTITY (and optionally notarise afterwards) and the warning is
-# gone for everybody.
-if [[ -n "${MACOS_IDENTITY:-}" ]]; then
+# Without one the app is ad-hoc signed: macOS shows a warning on first launch
+# (the README explains the two clicks around it), and — less obviously — the
+# app's identity changes with every release, so everyone who updates has to
+# grant Accessibility again. Setting MACOS_IDENTITY fixes the second problem
+# even with a self-signed certificate; a Developer ID plus notarisation fixes
+# both.
+if [[ -n "${MACOS_IDENTITY:-}" && "${MACOS_IDENTITY}" != "-" ]]; then
     echo "signing with $MACOS_IDENTITY"
     codesign --force --deep --options runtime --timestamp \
         --entitlements packaging/OpenWhisper.entitlements \
@@ -44,7 +50,7 @@ cp packaging/dmg-readme.txt "$DMGROOT/Read this first.txt"
 hdiutil create -volname "OpenWhisper" -srcfolder "$DMGROOT" -ov -format UDZO \
     -quiet "$DIST/OpenWhisper-$VERSION.dmg"
 
-if [[ -n "${MACOS_IDENTITY:-}" ]]; then
+if [[ -n "${MACOS_IDENTITY:-}" && "${MACOS_IDENTITY}" != "-" ]]; then
     codesign --force --sign "$MACOS_IDENTITY" "$DIST/OpenWhisper-$VERSION.dmg"
 fi
 

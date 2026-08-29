@@ -4,10 +4,15 @@ name: Release
 #
 #     git tag v1.0.0 && git push --tags
 #
-# Signing is optional. Without a certificate the app is ad-hoc signed and
-# users click through one warning on first launch (the release notes explain
-# it). With the four secrets below set, the app is signed and notarised and
-# there is no warning at all:
+# Signing is optional, and it buys two different things. Without a
+# certificate the app is ad-hoc signed: users click through one warning on
+# first launch (the release notes explain it), and — because an ad-hoc app is
+# identified by a hash of its contents — everyone who updates has to grant
+# Accessibility again, since the new release is a different app to macOS.
+#
+# Any certificate fixes the second problem, even a self-signed one exported
+# from tools/make-signing-cert.sh. A Developer ID plus notarisation fixes
+# both. Either way the secrets are the same:
 #
 #     MACOS_CERTIFICATE          base64 of a Developer ID .p12
 #     MACOS_CERTIFICATE_PASSWORD its password
