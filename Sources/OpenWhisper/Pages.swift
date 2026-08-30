@@ -85,10 +85,19 @@ struct OverviewPage: View {
                               value: "\(history.today.map(\.words).reduce(0, +))", color: nil)
                     Divider()
                     StatusRow(symbol: "dollarsign.circle", label: "Spent",
-                              value: history.today.compactMap(\.cost).reduce(0, +).asCost, color: nil)
+                              value: todaySpend.total.asCost, color: nil)
+                    // Both requests, always. A total that counted only the
+                    // dictation would be wrong on every rewritten transcript.
+                    if todaySpend.rewriting > 0 {
+                        Text("dictation \(todaySpend.dictation.asCost)  ·  "
+                             + "rewriting \(todaySpend.rewriting.asCost)")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                 }
                 Card(title: "Setup") {
-                    StatusRow(symbol: "sparkles", label: "Model",
+                    StatusRow(symbol: "sparkles", label: "Dictation model",
                               value: preferences.hasModel
                                   ? (preferences.modelName.isEmpty ? preferences.model : preferences.modelName)
                                   : "not chosen",
@@ -147,6 +156,14 @@ struct OverviewPage: View {
         case .failed(let message): return message
         case .idle:               return "Ready when you are"
         }
+    }
+
+    /// Everything spent today, and how it split between the two requests.
+    private var todaySpend: (total: Double, dictation: Double, rewriting: Double) {
+        let today = history.today
+        return (today.compactMap(\.cost).reduce(0, +),
+                today.map(\.dictationSpend).reduce(0, +),
+                today.map(\.rewriteSpend).reduce(0, +))
     }
 
     private var creditLine: String {
@@ -313,7 +330,10 @@ struct HistoryPage: View {
                 Stat(label: "Transcripts", value: "\(history.entries.count)")
                 Stat(label: "Words", value: "\(history.totalWords)")
                 Stat(label: "Recorded", value: history.totalDuration.asDuration)
-                Stat(label: "Spent", value: history.totalCost.asCost)
+                Stat(label: "Spent", value: history.totalCost.asCost,
+                     detail: history.totalRewriteCost > 0
+                         ? "\(history.totalDictationCost.asCost) + \(history.totalRewriteCost.asCost) rewriting"
+                         : nil)
             }
 
             HStack(spacing: 8) {
@@ -402,10 +422,18 @@ struct HistoryPage: View {
 private struct Stat: View {
     var label: String
     var value: String
+    var detail: String?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(value).font(.system(size: 19, weight: .semibold))
             Text(label).font(.system(size: 10.5)).foregroundStyle(.secondary)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
@@ -433,6 +461,15 @@ private struct HistoryRow: View {
 
             // The original is kept for exactly this: seeing what the second
             // pass did to your words.
+            if expanded, entry.rewriteSpend > 0, let cost = entry.cost {
+                Text("\(cost.asCost) in total — \(entry.dictationSpend.asCost) to write it down, "
+                     + "\(entry.rewriteSpend.asCost) to rewrite it"
+                     + (entry.rewriteModel.map { " with \($0)" } ?? ""))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if expanded, let raw = entry.rawText {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("BEFORE THE REWRITE")
@@ -493,13 +530,15 @@ struct OpenRouterPage: View {
     @EnvironmentObject var preferences: Preferences
     @EnvironmentObject var catalog: ModelCatalog
     @EnvironmentObject var account: AccountStatus
+    @EnvironmentObject var selection: SectionSelection
     @State private var draftKey = ""
     @State private var editingKey = false
     @State private var notice: Notice?
 
     var body: some View {
         Page(title: "OpenRouter",
-             subtitle: "One account pays for every model. OpenWhisper only ever sends your audio there.") {
+             subtitle: "Your account, and both models. Everything to do with choosing a model "
+                     + "lives here rather than being spread over the app.") {
 
             if let notice { NoticeBar(notice: notice) }
 
@@ -555,7 +594,7 @@ struct OpenRouterPage: View {
                 }
             }
 
-            Card(title: "Model") {
+            Card(title: "Model for dictation") {
                 if preferences.hasModel {
                     StatusRow(symbol: "sparkles", label: "In use",
                               value: preferences.modelName.isEmpty ? preferences.model : preferences.modelName,
@@ -575,6 +614,34 @@ struct OpenRouterPage: View {
                             selection: $preferences.model,
                             selectionName: $preferences.modelName,
                             height: 320)
+            }
+
+            Card(title: "Model for rewriting") {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: preferences.rewriteEnabled ? "wand.and.stars" : "wand.and.stars.inverse")
+                        .font(.system(size: 13))
+                        .foregroundStyle(preferences.rewriteEnabled ? accent : .secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(preferences.rewriteEnabled
+                             ? "Used after every transcript, because the second pass is on."
+                             : "Only used once the second pass is switched on.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(preferences.rewriteEnabled
+                               ? "Change what it is told" : "Set up the second pass") {
+                            selection.current = .rewrite
+                        }
+                        .controlSize(.small)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                ModelPicker(purpose: .rewrite,
+                            selection: $preferences.rewriteModel,
+                            selectionName: $preferences.rewriteModelName,
+                            allowsInherit: true,
+                            height: 280)
             }
         }
         .task { await account.refresh() }

@@ -6,6 +6,9 @@ import SwiftUI
 
 struct RewritePage: View {
     @EnvironmentObject var preferences: Preferences
+    @EnvironmentObject var selection: SectionSelection
+
+    private func open() { selection.current = .openrouter }
 
     var body: some View {
         Page(title: "Rewrite",
@@ -43,17 +46,17 @@ struct RewritePage: View {
             }
 
             Card(title: "Model") {
-                Text("Rewriting only reads text, so it can use a smaller and cheaper model than "
-                     + "dictation — or the same one, if you would rather not think about it.")
-                    .font(.system(size: 11.5))
+                StatusRow(symbol: "sparkles", label: "Doing the rewriting",
+                          value: preferences.effectiveRewriteModelName, color: accent)
+                Text(preferences.rewriteModel.isEmpty
+                     ? "The same model that does the dictation. Rewriting only reads text, so a "
+                       + "smaller and cheaper one usually does it just as well."
+                     : "Chosen separately from the dictation model.")
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-
-                ModelPicker(purpose: .rewrite,
-                            selection: $preferences.rewriteModel,
-                            selectionName: $preferences.rewriteModelName,
-                            allowsInherit: true,
-                            height: 260)
+                Button("Choose it on the OpenRouter page") { open() }
+                    .controlSize(.small)
             }
 
             Card(title: "What it costs") {

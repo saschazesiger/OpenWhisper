@@ -121,7 +121,8 @@ macOS keychain — never in a settings file. Add a few dollars of credit at
 
 **2. A model.** The list comes live from OpenRouter, filtered to models that can actually
 listen to audio, sorted by price. OpenWhisper deliberately ships with **no default model**:
-that choice decides both your bill and how well it hears you, so it is yours to make.
+that choice decides both your bill and how well it hears you, so it is yours to make. Later
+on, the OpenRouter page holds this model and the one used for rewriting side by side.
 
 <p align="center">
   <img alt="Choosing a model" src="docs/screenshots/setup-model.png" width="820">
@@ -197,7 +198,7 @@ a preset as a starting point.
 
 | | |
 |---|---|
-| **Its own model** | Picked separately, right on the page: any of the 350 text models on OpenRouter, or *Same as the transcription model* if you would rather not think about it. Rewriting only reads text, so a small model does it well and cheaply. |
+| **Its own model** | Picked on the OpenRouter page next to the dictation model — both choices in one place. Any of the 350 text models, or *Same as the transcription model* if you would rather not think about it. Rewriting only reads text, so a small model does it well and cheaply. |
 | **Never costs you words** | If the second request fails — no credit, model gone, no network — the plain transcript is used instead and the app says so. |
 | **Both versions kept** | History entries marked *rewritten* keep the original underneath. Expand one to see exactly what changed. |
 | **Off by default** | It doubles the number of requests, so it is yours to turn on. |
@@ -221,8 +222,9 @@ model you picked. Roughly, a minute of speech is about two thousand audio tokens
 
 The picker shows an estimate for every model before you choose. The History page then
 records what each transcript **actually** cost, straight from OpenRouter's own billing
-figure — no guessing after the fact. A second pass adds one small text request on top;
-with a small model that is a fraction of a cent, and it is counted in the same figure.
+figure — no guessing after the fact. A second pass adds one small text request on top, and
+it is counted in the same figure: Overview and History show the total with the split
+underneath, so no request is ever left out of the number.
 
 ---
 

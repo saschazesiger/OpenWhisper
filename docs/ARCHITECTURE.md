@@ -49,7 +49,7 @@ used and the failure is reported — the flow never ends with nothing in the cli
 | `Recorder.swift` | `AVAudioEngine` to 16 kHz mono 16-bit, converted on the audio thread, plus the 44-byte WAV header. |
 | `OpenRouter.swift` | The model list, both requests, error mapping, and the cleanup that strips code fences and "Transcript:" prefixes. One `/models` call feeds two pickers: models that accept audio for dictation, all of them for rewriting. |
 | `Rewrite.swift` | The second pass: the six presets, and the frame put around whichever instruction is in force. |
-| `RewriteSettings.swift` | Its page — switch, instruction, example, model — and the line in Settings that leads there. |
+| `RewriteSettings.swift` | Its page — switch, instruction, example — and the line in Settings that leads there. Both model pickers live on the OpenRouter page instead, so choosing a model is one place and not two. |
 | `Dictation.swift` | The state machine and the only place that knows the whole flow. |
 | `Indicator.swift` | The floating badge — a non-activating panel that ignores the mouse so focus never moves. |
 | `MenuBar.swift` | The status item and its menu. The icon is the live state indicator. |

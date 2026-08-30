@@ -25,6 +25,11 @@ struct Entry: Identifiable, Codable, Equatable {
 
     var wasRewritten: Bool { rawText != nil }
 
+    /// `cost` is what the whole dictation came to. These two say how it
+    /// split, so a total can never quietly leave one request out.
+    var rewriteSpend: Double { rewriteCost ?? 0 }
+    var dictationSpend: Double { max(0, (cost ?? 0) - rewriteSpend) }
+
     var words: Int {
         text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }).count
     }
@@ -61,6 +66,8 @@ final class History: ObservableObject {
     // ------------------------------------------------------------ totals
 
     var totalCost: Double { entries.compactMap(\.cost).reduce(0, +) }
+    var totalRewriteCost: Double { entries.map(\.rewriteSpend).reduce(0, +) }
+    var totalDictationCost: Double { entries.map(\.dictationSpend).reduce(0, +) }
     var totalDuration: TimeInterval { entries.map(\.duration).reduce(0, +) }
     var totalWords: Int { entries.map(\.words).reduce(0, +) }
 
