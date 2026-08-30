@@ -66,8 +66,13 @@ final class Indicator {
     }
 
     private func makePanel() -> NSPanel {
+        // Roomy on purpose. The pill is 28 points tall, but its shadow
+        // reaches roughly 18 points below it and a window cannot draw past
+        // its own edge — in a frame that only just fits the pill, the shadow
+        // is sliced off along the bottom. The extra space is transparent and
+        // ignores the mouse, so it costs nothing.
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 300, height: 44),
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 76),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
         // The badge is a dark overlay on someone's desktop rather than part
@@ -86,14 +91,20 @@ final class Indicator {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary,
                                     .stationary, .ignoresCycle]
-        panel.contentView = NSHostingView(rootView:
+        let hosting = NSHostingView(rootView:
             IndicatorView().environmentObject(Dictation.shared))
+        hosting.layer?.masksToBounds = false
+        panel.contentView = hosting
         return panel
     }
 
     /// Bottom centre of whichever screen the pointer is on, clear of the
     /// Dock. Top centre is offered for people who keep the Dock hidden and
     /// look at the menu bar instead.
+    ///
+    /// Positioned by where the pill should appear rather than by the window
+    /// edges: the window is mostly empty margin for the shadow, and how much
+    /// margin there is should not move the badge.
     private func place(_ panel: NSPanel) {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
@@ -102,10 +113,10 @@ final class Indicator {
 
         let size = panel.frame.size
         let x = frame.midX - size.width / 2
-        let y = Preferences.shared.indicatorPosition == .bottom
-            ? frame.minY + 28
-            : frame.maxY - size.height - 12
-        panel.setFrameOrigin(NSPoint(x: x.rounded(), y: y.rounded()))
+        let centre = Preferences.shared.indicatorPosition == .bottom
+            ? frame.minY + 50
+            : frame.maxY - 34
+        panel.setFrameOrigin(NSPoint(x: x.rounded(), y: (centre - size.height / 2).rounded()))
     }
 }
 
@@ -150,7 +161,12 @@ struct IndicatorBadge: View {
                 Capsule(style: .continuous)
                     .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
             )
-            .shadow(color: .black.opacity(0.30), radius: 10, y: 4)
+            // Two shadows rather than one: a tight, darker contact shadow
+            // that keeps the edge crisp, and a wide soft one underneath for
+            // the sense of height. A single large blur reads as a grey
+            // smudge with a visible rim.
+            .shadow(color: .black.opacity(0.20), radius: 3, y: 1)
+            .shadow(color: .black.opacity(0.22), radius: 12, y: 6)
             .animation(.spring(response: 0.3, dampingFraction: 0.82), value: state)
     }
 
