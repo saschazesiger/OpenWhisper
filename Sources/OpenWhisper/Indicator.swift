@@ -200,7 +200,7 @@ private struct Meter: View {
         HStack(spacing: 2.5) {
             ForEach(0..<7, id: \.self) { index in
                 Capsule()
-                    .fill(Color.white.opacity(height(index) > 4 ? 0.95 : 0.45))
+                    .fill(Color.white.opacity(0.45 + 0.5 * Double(min(1, level))))
                     .frame(width: 2.5, height: height(index))
             }
         }
@@ -209,10 +209,12 @@ private struct Meter: View {
     }
 
     /// The middle bars react more than the outer ones, which reads as a
-    /// voice rather than a progress bar.
+    /// voice rather than a progress bar. Everything grows from a 3-point
+    /// resting height, so quiet speech moves the bars a little instead of
+    /// having to clear a threshold before anything happens at all.
     private func height(_ index: Int) -> CGFloat {
         let centred = 1 - abs(Double(index) - 3) / 4.2
-        let value = Double(level) * (0.4 + centred)
-        return max(3, min(16, CGFloat(value * 17)))
+        let value = Double(min(1, max(0, level))) * (0.45 + 0.55 * centred)
+        return 3 + CGFloat(value * 13)
     }
 }

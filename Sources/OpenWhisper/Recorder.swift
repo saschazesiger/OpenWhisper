@@ -76,6 +76,11 @@ final class Recorder {
     /// 0…1, already smoothed for display.
     private(set) var level: Float = 0
 
+    /// The loudest moment of the current recording. Written to the log when
+    /// the recording ends: if the meter ever looks dead again, this says
+    /// whether the microphone was quiet or the scale was wrong.
+    private(set) var peak: Float = 0
+
     var duration: TimeInterval {
         guard let startedAt else { return 0 }
         return Date().timeIntervalSince(startedAt)
@@ -121,6 +126,7 @@ final class Recorder {
         startedAt = Date()
         isRecording = true
         level = 0
+        peak = 0
     }
 
     /// Stops and returns a finished WAV file, or nil if barely anything was
@@ -154,10 +160,11 @@ final class Recorder {
 
     /// Called by the indicator's timer.
     func pollLevel() -> Float {
-        let peak = store.takeLevel()
+        let latest = store.takeLevel()
+        peak = max(peak, latest)
         // Fall back slowly, rise instantly: a meter that drops as fast as
         // the signal looks broken.
-        level = max(peak, level * 0.72)
+        level = max(latest, level * 0.72)
         return min(1, level)
     }
 
@@ -172,10 +179,7 @@ final class Recorder {
             let frames = Int(buffer.frameLength)
             for i in 0..<frames { sum += channel[i] * channel[i] }
             if frames > 0 {
-                let rms = sqrt(sum / Float(frames))
-                // Speech sits far below full scale; 6x brings normal talking
-                // to roughly two thirds of the meter.
-                store.note(level: min(1, rms * 6))
+                store.note(level: loudness(sqrt(sum / Float(frames))))
             }
         }
 
@@ -200,6 +204,28 @@ final class Recorder {
         samples[0].withMemoryRebound(to: UInt8.self, capacity: Int(out.frameLength) * 2) { raw in
             store.append(UnsafeRawBufferPointer(start: raw, count: Int(out.frameLength) * 2))
         }
+    }
+
+    /// Turns a linear RMS into the 0…1 a meter should show.
+    ///
+    /// Hearing is logarithmic and microphones are quiet. Into a laptop, a
+    /// whisper arrives around −48 dBFS, ordinary speech around −32, and even
+    /// shouting rarely passes −10. On a linear scale all of that sits in the
+    /// bottom tenth of the meter, so the bars stay flat until someone
+    /// raises their voice — while the transcript comes back perfectly, which
+    /// makes the meter look broken rather than deaf.
+    ///
+    /// Decibels between a quiet room and a loud voice fix that: normal
+    /// speech lands around two thirds, a whisper still moves the bars, and
+    /// an empty room stays flat.
+    /// `nonisolated` because it runs on the audio thread, where the main
+    /// actor is the last place this should have to go.
+    nonisolated static func loudness(_ rms: Float) -> Float {
+        guard rms > 0 else { return 0 }
+        let decibels = 20 * log10(rms)
+        let floor: Float = -58      // a quiet room
+        let ceiling: Float = -14    // a raised voice
+        return max(0, min(1, (decibels - floor) / (ceiling - floor)))
     }
 
     // ------------------------------------------------------------ WAV

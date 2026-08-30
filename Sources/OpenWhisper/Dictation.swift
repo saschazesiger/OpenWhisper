@@ -131,6 +131,8 @@ final class Dictation: ObservableObject {
         ticker?.invalidate()
         ticker = nil
         level = 0
+        Log.write(String(format: "recorded %.1fs, loudest moment %.2f of the meter",
+                         recorder.duration, recorder.peak))
 
         guard let take = recorder.stop() else {
             Sounds.failure()

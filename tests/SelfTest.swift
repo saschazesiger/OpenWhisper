@@ -51,6 +51,23 @@ enum SelfTest {
         check(readableBySystem(path), "macOS itself can read the file back")
         try? FileManager.default.removeItem(atPath: path)
 
+        section("Level meter")
+        // The numbers are linear RMS: a microphone hears speech far quieter
+        // than it sounds, and a linear meter leaves all of it near zero.
+        check(Recorder.loudness(0) == 0, "silence is silent")
+        check(Recorder.loudness(0.0008) == 0, "a quiet room stays at the floor")
+        check(Recorder.loudness(0.004) > 0.15, "a whisper moves the bars")
+        check(Recorder.loudness(0.025) > 0.5, "normal speech passes half")
+        check(Recorder.loudness(0.05) > 0.65, "clear speech is well up the scale")
+        check(Recorder.loudness(1.0) == 1, "full scale is the top")
+        check(Recorder.loudness(0.004) < Recorder.loudness(0.008)
+                && Recorder.loudness(0.008) < Recorder.loudness(0.025),
+              "louder always reads higher")
+        // The old linear mapping put normal speech at 0.15, which drew a bar
+        // one point above its resting height — invisible.
+        check(Recorder.loudness(0.025) > min(1, 0.025 * 6) * 3,
+              "normal speech reads far higher than the old linear scale gave it")
+
         section("Transcript cleanup")
         check(OpenRouter.clean("  Hello there.  ") == "Hello there.", "trims whitespace")
         check(OpenRouter.clean("```\nHello there.\n```") == "Hello there.", "removes a code fence")
