@@ -1,7 +1,7 @@
 # When something does not work
 
-Every problem with the connection is named in the app, with the cure: Settings > Connection > Change. For a
-server of your own there is a table of errors in
+Every problem with the connection is named in the app, with the cure: in the settings, press **Change** next
+to the connection. For a server of your own there is a table of errors in
 [litellm/README.md](../litellm/README.md#when-something-does-not-work).
 
 ## Both

@@ -249,9 +249,7 @@ jobs:
         if: always()
         with:
           name: windows-install
-          path: |
-            ${{ runner.temp }}/install
-            ~/AppData/Local/OpenWhisper/OpenWhisper.log
+          path: ${{ runner.temp }}/install
           if-no-files-found: ignore
 
   # The same scenarios as on the Mac, with the network code of the exe.

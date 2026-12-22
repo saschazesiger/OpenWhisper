@@ -639,7 +639,7 @@ internal sealed class Tester : Form
         using var picture = new Bitmap(frame.Width, frame.Height);
         using (var canvas = Graphics.FromImage(picture))
         {
-            try { canvas.CopyFromScreen(frame.Location, Point.Empty, frame.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt); }
+            try { canvas.CopyFromScreen(frame.Location, Point.Empty, frame.Size); }
             catch (System.ComponentModel.Win32Exception error) { Console.WriteLine($"        no picture of {name}: {error.Message}"); return; }
         }
         picture.Save(Path.Combine(folder, $"{++pictures:00}-{name}.png"), ImageFormat.Png);

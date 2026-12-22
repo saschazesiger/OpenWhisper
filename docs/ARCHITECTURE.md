@@ -8,7 +8,7 @@ to the other.
 | Language | Swift, AppKit and SwiftUI | C#, WPF, .NET Framework 4.8 |
 | Built by | one call of `swiftc` in `build.sh` | `windows/build.ps1`, or `dotnet build` on any system |
 | Packages | none | none |
-| Result | a universal app | one exe of about a megabyte, for x64 and ARM64 |
+| Result | a universal app | one exe of half a megabyte, for x64 and ARM64 |
 
 .NET Framework 4.8 is part of Windows. That is why the exe is small and needs nothing else.
 
@@ -63,7 +63,7 @@ The waveform is drawn only during a dictation. Idle, nothing is drawn at all.
 | `OPENWHISPER_SERVER`, `OPENWHISPER_KEY` | This LiteLLM server instead of the saved connection |
 | `OPENWHISPER_GOOGLE_KEY` | This Google key instead of the saved connection |
 | `OPENWHISPER_GEMINI_BASE` | Another address instead of Google's, such as `ws://127.0.0.1:9911` |
-| `OPENWHISPER_DATA` | Another folder for history and log |
+| `OPENWHISPER_DATA` | Another folder for history and recordings, on Windows also for settings and log |
 | `OPENWHISPER_LANG=en\|de` | Language of the interface |
 | `OPENWHISPER_MOTION=1` | Animations even with "Reduce motion" |
 

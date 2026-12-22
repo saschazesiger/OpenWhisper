@@ -58,10 +58,19 @@ note() {
 
 direct() { MOCK_GOOGLE=1 OPENWHISPER_GEMINI_BASE="ws://127.0.0.1:$2" MOCK_SCENARIO="$1" MOCK_KEY=test "$CORETESTS"; }
 
+# These two look at the clock, so nothing else runs beside them.
+direct_timed() {
+    local scenario port
+    for scenario in normal slow_setup; do
+        port="$(free_port)"
+        note "1-direct-$scenario" with_mock "$scenario" "$port" direct "$scenario" "$port"
+    done
+}
+
 # Everyone has a stand-in of his own, so all of them at the same time.
 direct_lane() {
     local scenario mock port
-    for scenario in normal slow_setup empty_final truncated_final drop_midway never_final silence refuse_key; do
+    for scenario in empty_final truncated_final drop_midway never_final silence refuse_key; do
         mock="$scenario" port="$(free_port)"
         if [[ "$scenario" == silence ]]; then mock=normal; fi
         note "1-direct-$scenario" with_mock "$mock" "$port" direct "$scenario" "$port" &
@@ -106,8 +115,9 @@ if [[ "$ONLY" != direct ]]; then
     # the scenarios look at the clock.
     wait_for "$PORT" || { tail -40 "$WORK/litellm.log"; exit 1; }
     wait_for "$BARE" || { tail -40 "$WORK/bare.log"; exit 1; }
-    server_lane & LANES="$LANES $!"
 fi
+if [[ "$ONLY" != server ]]; then direct_timed; fi
+if [[ "$ONLY" != direct ]]; then server_lane & LANES="$LANES $!"; fi
 if [[ "$ONLY" != server ]]; then direct_lane & LANES="$LANES $!"; fi
 for lane in $LANES; do wait "$lane"; done
 LANES=""

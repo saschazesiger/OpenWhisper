@@ -26,7 +26,7 @@ and speak English and German.
    | The first time, macOS warns. Click **Done**, then **System Settings > Privacy & Security > Open Anyway**. | The first time, Windows warns. Click **More info**, then **Run anyway**. |
 
 2. **Paste a key.** The app opens the page where Google gives you a free one, and checks it as soon as
-   you paste it.
+   you paste it. On a Mac it then asks for two permissions and shows where to switch them on.
 3. **Speak.** Hold **right Command** on a Mac or **right Ctrl** on Windows.
 
 The warnings appear because the apps are not signed with a paid certificate. One command installs or
@@ -82,7 +82,7 @@ git clone https://github.com/saschazesiger/OpenWhisper.git && cd OpenWhisper && 
 On Windows, with the [.NET SDK](https://dotnet.microsoft.com/download):
 
 ```powershell
-git clone https://github.com/saschazesiger/OpenWhisper.git; cd OpenWhisper; .\windows\build.ps1
+git clone https://github.com/saschazesiger/OpenWhisper.git; cd OpenWhisper; powershell -ExecutionPolicy Bypass -File windows\build.ps1 -Run
 ```
 
 </details>
