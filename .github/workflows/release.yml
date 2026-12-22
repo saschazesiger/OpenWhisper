@@ -38,10 +38,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Take the version from the tag
+      # Started by hand there is no tag. Then the VERSION file counts, and the
+      # release stays a draft until somebody has looked at it.
+      - name: Find the version
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          [ -n "$VERSION" ] || VERSION="$(cat VERSION)"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then VERSION="${GITHUB_REF_NAME#v}"; DRAFT=; else VERSION="$(cat VERSION)"; DRAFT=--draft; fi
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version: $VERSION"; exit 1; }
+          echo "DRAFT=$DRAFT" >> "$GITHUB_ENV"
           echo "$VERSION" > VERSION
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
@@ -106,7 +109,7 @@ jobs:
           both and can write a complete server for Docker.
           NOTES
           sed -i '' "s/VERSION/$VERSION/g" /tmp/notes.md
-          gh release create "v$VERSION" \
+          gh release create "v$VERSION" $DRAFT --target "$GITHUB_SHA" \
               "dist/OpenWhisper-$VERSION.dmg" \
               "dist/OpenWhisper-$VERSION.zip" \
               --title "OpenWhisper $VERSION" \

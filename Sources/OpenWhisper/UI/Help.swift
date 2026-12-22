@@ -44,7 +44,7 @@ struct HelpPage: View {
                         "Enthält Versionen, Berechtigungen und Zeiten. Keinen Text, keinen Schlüssel, keine Adresse."))
                     .font(.system(size: 12.5)).foregroundStyle(.secondary)
                 HStack(spacing: 8) {
-                    CopyButton(text: Log.snapshot(), title: tr("Copy diagnostics", "Diagnose kopieren"))
+                    CopyButton(text: { Log.snapshot() }, title: tr("Copy diagnostics", "Diagnose kopieren"))
                     Button(tr("Show log", "Log zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([Log.url]) }.buttonStyle(.quiet)
                     Button("GitHub") { NSWorkspace.shared.open(URL(string: "https://github.com/saschazesiger/OpenWhisper")!) }.buttonStyle(.quiet)
                     Button(tr("Run setup again", "Einrichtung wiederholen")) { MainWindow.shared.startSetup() }.buttonStyle(.quiet)

@@ -129,13 +129,14 @@ extension ButtonStyle where Self == QuietButton { static var quiet: QuietButton 
 
 /// Copies something and says so.
 struct CopyButton: View {
-    var text: String
+    /// Asked for when it is clicked, so it is never an old one.
+    var text: () -> String
     var title = tr("Copy", "Kopieren")
     @State private var isDone = false
 
     var body: some View {
         Button {
-            Inserter.copy(text)
+            Inserter.copy(text())
             withAnimation(Motion.word) { isDone = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { withAnimation(Motion.word) { isDone = false } }
         } label: {

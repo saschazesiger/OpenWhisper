@@ -206,11 +206,14 @@ final class KeyListener: @unchecked Sendable {
     /// key-up through would confuse the app in front.
     private var swallowed = false
     private var timeouts = 0
+    private var recent: [TimeInterval] = []
     private var tap: CFMachPort?
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     var timeoutRecoveries: Int { lock.lock(); defer { lock.unlock() }; return timeouts }
+    /// A dictation is being spoken, with the key or hands-free.
+    var isActive: Bool { lock.lock(); defer { lock.unlock() }; return gesture.isActive }
     var isHeld: Bool { lock.lock(); defer { lock.unlock() }; return isKeyDown }
 
     func use(_ hotkey: Hotkey, paused: Bool) {
@@ -266,16 +269,23 @@ final class KeyListener: @unchecked Sendable {
 
     /// Returns true when the key is for this app only.
     func handle(type: CGEventType, event: CGEvent) -> Bool {
-        lock.lock()
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // Not fatal, as long as it is switched on again. Otherwise the
-            // key silently stops working.
-            if type == .tapDisabledByTimeout { timeouts += 1 }
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            // key silently stops working. But not without the permission: a
+            // tap that may no longer answer holds up every key and click of
+            // the whole Mac. Nor again and again, for the same reason.
+            let isTrusted = AXIsProcessTrusted()
+            lock.lock()
+            if type == .tapDisabledByTimeout {
+                timeouts += 1
+                recent = recent.filter { now - $0 < 10 } + [now]
+            }
+            if let tap, isTrusted, recent.count < 4 { CGEvent.tapEnable(tap: tap, enable: true) }
             lock.unlock()
             compareWithKeyboard()
             return false
         }
+        lock.lock()
         var actions: [KeyGesture.Action] = []
         let swallow = paused || event.getIntegerValueField(.eventSourceUserData) == Self.ownMark
             ? false : decide(type: type, event: event, actions: &actions)
@@ -397,6 +407,13 @@ final class HotkeyMonitor {
         rebuild()
     }
 
+    /// While a new key is being chosen, the old one has a rest.
+    func pauseForRecording(_ on: Bool) { listener.use(Preferences.shared.hotkey, paused: on || Preferences.shared.hotkeyPaused) }
+
+    /// Called every second while the window is open, so that a permission
+    /// just given or taken away works at once.
+    func look() { check() }
+
     private func rebuild() {
         teardown()
         lastError = nil
@@ -449,6 +466,12 @@ final class HotkeyMonitor {
         guard !Preferences.shared.hotkeyPaused else { return }
         guard let tap else {
             install()
+            return
+        }
+        guard Permissions.hasAccessibility || Permissions.canListenToEvents else {
+            Log.write("the permission for the keyboard is gone")
+            teardown()
+            lastError = "no permission"
             return
         }
         if !CGEvent.tapIsEnabled(tap: tap) {

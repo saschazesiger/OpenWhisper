@@ -86,7 +86,7 @@ final class ShotsDelegate: NSObject, NSApplicationDelegate {
     private func capture(_ name: String, _ size: NSSize, dark: Bool, _ view: AnyView, chrome: Bool = true, wait: Double = 0.7) async {
         if let only, !name.contains(only) { return }
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: chrome ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.titled],
+                              styleMask: chrome ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.borderless],
                               backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -114,8 +114,21 @@ private struct Backdrop: View {
         ZStack(alignment: .bottom) {
             LinearGradient(colors: [Color(red: 0.97, green: 0.80, blue: 0.72), Color(red: 0.72, green: 0.68, blue: 0.95),
                                     Color(red: 0.36, green: 0.50, blue: 0.86)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.92))
-                .frame(width: 620, height: 300).offset(y: -210).shadow(radius: 20)
+            VStack(alignment: .leading, spacing: 13) {
+                HStack(spacing: 7) {
+                    ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0.opacity(0.75)).frame(width: 11, height: 11) }
+                }
+                .padding(.bottom, 12)
+                ForEach([0.42, 0.93, 0.88, 0.96, 0.35], id: \.self) { width in
+                    Capsule().fill(.black.opacity(width == 0.42 ? 0.16 : 0.07)).frame(width: 540 * width, height: width == 0.42 ? 14 : 9)
+                }
+                Spacer()
+            }
+            .padding(18)
+            .frame(width: 600, height: 300, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(.white.opacity(0.94)))
+            .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
+            .offset(y: -132)
             StageView()
                 .environmentObject(Dictation.shared)
                 .environmentObject(Preferences.shared)

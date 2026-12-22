@@ -66,7 +66,7 @@ struct SettingsPage: View {
                           help: tr("On this Mac only.", "Nur auf diesem Mac."), isOn: $preferences.keepHistory)
                 if !history.entries.isEmpty {
                     HStack(spacing: 8) {
-                        CopyButton(text: history.asText(), title: tr("Copy all", "Alles kopieren"))
+                        CopyButton(text: { history.asText() }, title: tr("Copy all", "Alles kopieren"))
                         Button(tr("Delete history …", "Verlauf löschen …")) { asksToClear = true }.buttonStyle(.quiet)
                     }
                 }

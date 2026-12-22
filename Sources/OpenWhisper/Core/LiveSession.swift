@@ -21,11 +21,26 @@ enum LiveError: Error, Equatable {
     /// Connected, but no answer.
     case timeout
 
+    /// Google's free quota is used up, for this minute or for today.
+    static let quota = "gemini_quota"
+
+    /// For the log. The system's own words name the server, and the server's
+    /// words may hold anything, so neither is written down.
+    var forLog: String {
+        switch self {
+        case .refused(let status): return "refused, status \(status)"
+        case .rejected(let code, _): return "rejected, \(code)"
+        case .unreachable: return "unreachable"
+        case .dropped: return "dropped"
+        case .timeout: return "no answer"
+        }
+    }
+
     /// Trying again helps against bad networks, not against a wrong key.
     var isWorthRetrying: Bool {
         switch self {
         case .refused(let status): return status >= 500 || status == 429
-        case .rejected(let code, _): return code == "gemini_unreachable" || code == "gemini_refused_temporarily"
+        case .rejected(let code, _): return code == "gemini_unreachable" || code == Self.quota
         case .unreachable, .dropped, .timeout: return true
         }
     }
@@ -61,7 +76,7 @@ final class LiveSession: @unchecked Sendable {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForResource = 3_600
         configuration.httpShouldSetCookies = false
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: NoRedirects.shared, delegateQueue: nil)
     }()
 
     static let connectTimeout: TimeInterval = 8
@@ -90,7 +105,9 @@ final class LiveSession: @unchecked Sendable {
         receive()
         queue.asyncAfter(deadline: .now() + Self.connectTimeout) { [weak self] in
             guard let self, !self.isReady else { return }
-            self.fail(.timeout)
+            // Through to the server, but no answer from Google behind it.
+            let isThrough = (self.socket.response as? HTTPURLResponse)?.statusCode == 101
+            self.fail(isThrough ? .rejected(code: "gemini_unreachable", message: "No answer within \(Int(Self.connectTimeout)) s.") : .timeout)
         }
     }
 
@@ -196,5 +213,16 @@ final class LiveSession: @unchecked Sendable {
         }
         let text = reason.isEmpty ? error.localizedDescription : reason
         return isReady ? .dropped(text) : .unreachable(text)
+    }
+}
+
+/// A redirect would take the key along to an address nobody has entered, or
+/// carry it unencrypted. So none is followed. The check reports them.
+final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    static let shared = NoRedirects()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }

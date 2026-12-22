@@ -18,10 +18,13 @@ check, no account.
 | What | Where | How to get rid of it |
 |---|---|---|
 | Text history | `~/Library/Application Support/OpenWhisper/history.json` | Settings > Keep a history, or delete single entries |
-| Recordings that could not be sent, at most 10 | `…/OpenWhisper/Unsent/` | Sending or deleting them on the home page |
+| Recordings that could not be turned into text | `…/OpenWhisper/Unsent/` | Sending or discarding them on the home page. Otherwise they go after 30 days, or after one day if the history is off |
 | Log: times, errors, no text | see Help > Show log | Delete the file |
 | LiteLLM key | Keychain | Clear the field |
 | Settings, dictionary | `defaults` of `io.github.saschazesiger.openwhisper` | |
+
+"Delete history" in the settings removes all texts and all recordings. A dictation that worked is never
+written to disk as sound.
 
 Both the text and the recordings are readable for your user account only.
 

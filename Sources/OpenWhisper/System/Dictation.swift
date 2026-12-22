@@ -39,15 +39,27 @@ final class Dictation: ObservableObject {
         case relayMissing
         case offline
         case gemini(String)
+        case quota
         case server(Int)
+        /// There was speech, and no text came back.
+        case noText
 
         /// Nothing went wrong. A few words on the bar are enough.
         var isHint: Bool { self == .nothingHeard || self == .tooShort }
 
+        var forLog: String {
+            switch self {
+            // What Google says may hold anything.
+            case .gemini: return "gemini refused"
+            case .microphoneFailed: return "microphone failed"
+            default: return "\(self)"
+            }
+        }
+
         /// Worth sending again without saying it again.
         var canRetry: Bool {
             switch self {
-            case .keyRefused, .relayMissing, .offline, .gemini, .server: return true
+            case .keyRefused, .relayMissing, .offline, .gemini, .quota, .server, .noText: return true
             default: return false
             }
         }
@@ -71,7 +83,23 @@ final class Dictation: ObservableObject {
         var isRevealed = false
         var handsFree: Bool
         var lastVoice = Date()
+        /// Seconds in which somebody was audibly speaking.
+        var voice: TimeInterval = 0
+        var isCancelled = false
+        /// Known, but not inserted yet.
+        var text: String?
+        /// Begun with the button in the app's own window.
+        var isFromWindow = false
+        /// What was on the bar before. If this turns out to be a shortcut and
+        /// not a dictation, it comes back.
+        var before: Shown?
         init(_ utterance: Utterance, handsFree: Bool) { self.utterance = utterance; self.handsFree = handsFree }
+    }
+
+    private struct Shown {
+        var take: Take?
+        var failure: Failure?
+        var saved: UnsentTake?
     }
 
     private let recorder = Recorder.shared
@@ -84,6 +112,13 @@ final class Dictation: ObservableObject {
     /// dictation starts before the first one has arrived.
     private var line: Task<Void, Never>?
     private var failedTake: UnsentTake?
+    /// Every dictation without a text so far. Saved if the app has to quit.
+    private var open: [Take] = []
+    /// Something went wrong with an earlier dictation while a new one was
+    /// being spoken. It is told as soon as there is room for it.
+    private var missed: (failure: Failure, saved: UnsentTake?)?
+    /// Keeps macOS from slowing down the timers of an app without a window.
+    private var activity: NSObjectProtocol?
 
     private init() { if Demo.isOn { lastText = Demo.lastText } }
 
@@ -93,9 +128,15 @@ final class Dictation: ObservableObject {
         Sounds.prepare()
         recorder.prepare(microphone: Preferences.shared.microphone)
 
-        // The lid closes, the screen locks: what was said until then counts.
+        // The lid closes, the screen locks: what was said until then counts,
+        // and nobody is recorded who has left the desk.
         let center = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+        let locked = Notification.Name("com.apple.screenIsLocked")
+        let moments: [(NotificationCenter, Notification.Name)] = [
+            (center, NSWorkspace.willSleepNotification), (center, NSWorkspace.screensDidSleepNotification),
+            (center, NSWorkspace.sessionDidResignActiveNotification), (DistributedNotificationCenter.default(), locked),
+        ]
+        for (center, name) in moments {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, self.phase.isListening else { return }
@@ -104,6 +145,19 @@ final class Dictation: ObservableObject {
                 }
             }
         }
+    }
+
+    /// The app is about to quit. Nothing that was said goes with it.
+    func saveOpenTakes() {
+        for take in open where !take.isCancelled {
+            if let text = take.text {
+                // Finished, and only waiting for its turn.
+                History.shared.add(Entry(date: take.began, duration: take.length, text: text))
+            } else {
+                _ = History.shared.keep(pcm: take.utterance.pcm)
+            }
+        }
+        open = []
     }
 
     private func perform(_ action: KeyGesture.Action) {
@@ -119,7 +173,7 @@ final class Dictation: ObservableObject {
         case .tooShort:
             let wasVisible = current?.isRevealed == true
             drop()
-            if wasVisible { fail(.tooShort) }
+            if wasVisible, phase == .idle { fail(.tooShort) }
         case .discard, .cancel: drop()
         }
     }
@@ -127,32 +181,42 @@ final class Dictation: ObservableObject {
     // ------------------------------------------------------------ start
 
     /// Click on the bar, or the menu.
-    func toggle() {
+    func toggle(fromWindow: Bool = false) {
         if phase.isListening {
             listener.reset()
             finish()
         } else {
             listener.lockFromOutside()
             begin(handsFree: true, quietly: false)
+            current?.isFromWindow = fromWindow
         }
     }
 
+    /// Nothing was recorded, so the key means nothing any more either.
+    private func refuse(_ failure: Failure) {
+        listener.reset()
+        fail(failure)
+    }
+
     private func begin(handsFree: Bool, quietly: Bool) {
+        // A key-up got lost. The sentence before is finished, not replaced.
+        if phase.isListening { finish() }
+        let before = shown
         rest?.cancel()
         let preferences = Preferences.shared
         guard let target = preferences.target else {
-            fail(.notSetUp)
+            refuse(.notSetUp)
             return
         }
         switch Permissions.microphone {
         case .authorized: break
         case .notDetermined:
             // The question would swallow the sentence. Ask now, dictate next.
-            fail(.microphoneAsked)
+            refuse(.microphoneAsked)
             Task { if await Permissions.requestMicrophone() { self.dismiss() } }
             return
         default:
-            fail(.microphoneNotAllowed)
+            refuse(.microphoneNotAllowed)
             return
         }
 
@@ -161,38 +225,36 @@ final class Dictation: ObservableObject {
             languages: preferences.language.id.isEmpty ? [] : [preferences.language.id],
             vocabulary: preferences.vocabulary))
         let take = Take(utterance, handsFree: handsFree)
+        take.before = before
         current = take
+        open.append(take)
         failedTake = nil
         link = .connecting
+        if activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                                                             reason: "Dictation")
+        }
         live.reset()
 
         let verbatim = preferences.verbatim
-        utterance.onPreview = { [weak self] text in
+        // The take holds the utterance, so the utterance must not hold it.
+        utterance.onPreview = { [weak self, weak take] text in
             let shown = verbatim ? text : Tidy.preview(text)
             DispatchQueue.main.async {
-                guard let self, self.current === take, self.phase != .idle || !take.isRevealed else { return }
+                guard let self, let take, self.current === take, self.phase != .idle || !take.isRevealed else { return }
                 self.live.show(shown)
             }
         }
-        utterance.onLink = { [weak self] link in
-            DispatchQueue.main.async { if self?.current === take { self?.link = link } }
+        utterance.onLink = { [weak self, weak take] link in
+            DispatchQueue.main.async { if let take, self?.current === take { self?.link = link } }
         }
-        utterance.onFatal = { [weak self] error in
-            Log.write("connection: \(error)")
-            DispatchQueue.main.async { if self?.current === take { self?.link = .interrupted } }
+        utterance.onFatal = { [weak self, weak take] error in
+            Log.write("connection: \(error.forLog)")
+            DispatchQueue.main.async { if let take, self?.current === take { self?.link = .interrupted } }
         }
         utterance.start()
-        recorder.start(microphone: preferences.microphone, onAudio: { utterance.append($0) }, onFailure: { [weak self] error in
-            DispatchQueue.main.async {
-                guard let self, self.current === take else { return }
-                take.utterance.cancel()
-                self.listener.reset()
-                Log.write("microphone failed: \(error)")
-                switch error {
-                case .noMicrophone: self.fail(.noMicrophone)
-                case .failed(let detail): self.fail(.microphoneFailed(detail))
-                }
-            }
+        recorder.start(microphone: preferences.microphone, onAudio: { utterance.append($0) }, onFailure: { [weak self, weak take] error in
+            DispatchQueue.main.async { if let self, let take { self.microphoneFailed(take, error) } }
         })
 
         if quietly {
@@ -205,9 +267,34 @@ final class Dictation: ObservableObject {
         }
     }
 
+    private func microphoneFailed(_ take: Take, _ error: RecorderError) {
+        let failure: Failure
+        switch error {
+        case .noMicrophone: failure = .noMicrophone; Log.write("no microphone")
+        case .failed(let detail): failure = .microphoneFailed(detail); Log.write("the microphone failed")
+        }
+        // Once the key is up, the recording is complete anyway.
+        guard current === take, phase.isListening || !take.isRevealed else { return }
+        listener.reset()
+        if take.utterance.seconds > 1 {
+            // Unplugged in the middle of a sentence. What was said until then
+            // becomes text, and after that the reason is shown.
+            missed = (failure, nil)
+            finish()
+        } else {
+            close(take)
+            take.utterance.cancel()
+            stopClock()
+            fail(failure)
+        }
+    }
+
+    private func close(_ take: Take) { open.removeAll { $0 === take } }
+
     private func reveal(_ take: Take) {
         guard !take.isRevealed else { return }
         take.isRevealed = true
+        Stage.shared.moveToCurrentScreen()
         startedAt = take.began
         phase = .listening(handsFree: take.handsFree)
         Sounds.start()
@@ -235,10 +322,13 @@ final class Dictation: ObservableObject {
         guard current === take, phase.isListening else { return }
         let now = Date()
         if recorder.meter.level > 0.2 { take.lastVoice = now }
+        if recorder.meter.level > 0.38 { take.voice += 0.5 }
         let tooLong = now.timeIntervalSince(take.began) > GeminiLive.longestTake
         let forgotten = take.handsFree && now.timeIntervalSince(take.lastVoice) > 120
-        if tooLong || forgotten {
-            Log.write(tooLong ? "stopped at the time limit" : "stopped after two minutes of silence")
+        // The key-up never came. Nobody is speaking on purpose any more.
+        let orphaned = !take.handsFree && !listener.isActive
+        if tooLong || forgotten || orphaned {
+            Log.write(tooLong ? "stopped at the time limit" : forgotten ? "stopped after two minutes of silence" : "stopped, the key was let go unnoticed")
             listener.reset()
             finish()
         }
@@ -249,11 +339,32 @@ final class Dictation: ObservableObject {
     /// Nothing was meant, or it was cancelled. Leaves no trace.
     private func drop() {
         guard let take = current, phase.isListening || !take.isRevealed else { return }
-        current = nil
         stopClock()
         recorder.cancel()
+        abandon(take)
+        let before = take.before
+        current = nil
+        if let earlier = before?.take, open.contains(where: { $0 === earlier }) {
+            resume(earlier)
+        } else if let failure = before?.failure, !failure.isHint {
+            failedTake = before?.saved
+            fail(failure, quietly: true)
+        } else {
+            goOn()
+        }
+    }
+
+    private func abandon(_ take: Take) {
+        take.isCancelled = true
         take.utterance.cancel()
-        settle(.idle)
+        close(take)
+    }
+
+    /// The bar shows an earlier dictation that is still on its way.
+    private func resume(_ take: Take) {
+        current = take
+        live.reset()
+        settle(.finishing)
     }
 
     /// The cross on the bar.
@@ -261,10 +372,35 @@ final class Dictation: ObservableObject {
         listener.reset()
         if phase == .finishing, let take = current {
             current = nil
-            take.utterance.cancel()
-            settle(.idle)
+            abandon(take)
+            goOn()
         } else {
             drop()
+        }
+    }
+
+    /// What the bar shows once the current dictation has nothing more to say.
+    private func goOn() {
+        if let earlier = open.last {
+            resume(earlier)
+        } else if let missed {
+            self.missed = nil
+            current = nil
+            failedTake = missed.saved
+            fail(missed.failure)
+        } else {
+            current = nil
+            settle(.idle)
+            if let activity { ProcessInfo.processInfo.endActivity(activity) }
+            activity = nil
+        }
+    }
+
+    private var shown: Shown? {
+        switch phase {
+        case .finishing: return Shown(take: current)
+        case .failed(let failure): return Shown(failure: failure, saved: failedTake)
+        default: return nil
         }
     }
 
@@ -277,6 +413,7 @@ final class Dictation: ObservableObject {
         stopClock()
         take.length = Date().timeIntervalSince(take.began)
         take.isRevealed = true
+        take.before = nil
         phase = .finishing
         Sounds.stop()
 
@@ -292,32 +429,46 @@ final class Dictation: ObservableObject {
                 let outcome = try await take.utterance.finish()
                 Log.write(String(format: "%.1f s of speech, microphone closed %.0f ms after release, text %.0f ms later, doubt: %@",
                                  take.length, released.timeIntervalSince(letGo) * 1_000, Date().timeIntervalSince(released) * 1_000, outcome.doubt?.rawValue ?? "none"))
+                if !outcome.text.isEmpty { take.text = outcome.text }
                 await previous?.value
                 await self?.arrive(outcome, of: take, isDead: isDead)
             } catch is CancellationError {
                 await previous?.value
             } catch {
+                let failure = await Self.diagnose(error)
                 await previous?.value
-                self?.keep(take, because: error)
+                self?.keep(take, because: failure)
             }
         }
     }
 
     // ------------------------------------------------------------ result
 
-    private func arrive(_ outcome: Utterance.Outcome, of take: Take, isDead: Bool) async {
-        let isShown = current === take
+    private func arrive(_ outcome: Utterance.Outcome, of take: Take, isDead: Bool, saved: UnsentTake? = nil) async {
+        // Cancelled while it was waiting for the one before.
+        guard !take.isCancelled else { return }
         let text = outcome.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
-            if isShown { fail(isDead ? .microphoneMuted : .nothingHeard) }
+            if saved != nil || take.voice >= 2 {
+                // Somebody spoke. An empty answer is no reason to throw that away.
+                keep(take, because: .noText, saved: saved)
+            } else {
+                close(take)
+                report(isDead ? .microphoneMuted : .nothingHeard, of: take, saved: nil)
+            }
             return
         }
+        close(take)
+        if let saved { History.shared.discard(saved) }
         lastText = text
-        if isShown { live.finish(text) }
+        if current === take { live.finish(text) }
 
         let app = NSWorkspace.shared.frontmostApplication?.localizedName
         let result: Inserter.Result
-        if Preferences.shared.autoPaste {
+        // In the app's own window there is no text to continue, except where
+        // dictation is being tried out.
+        let isAtHome = NSApp.isActive && (take.isFromWindow || !Inserter.isEditingHere)
+        if Preferences.shared.autoPaste, !isAtHome {
             result = await Inserter.insert(text)
         } else {
             Inserter.copy(text)
@@ -328,18 +479,43 @@ final class Dictation: ObservableObject {
                                  app: result == .inserted ? app : nil))
         guard current === take else { return }
         phase = .done(Receipt(words: Words.count(text), app: app, result: result))
+        if result == .copied { announce(tr("Copied. Paste with Command V.", "Kopiert. Einsetzen mit Befehl V.")) }
         rest(after: result == .inserted ? 1.25 : 3.2)
     }
 
     private func differs(_ a: String, _ b: String) -> Bool { !a.isEmpty && Words.keys(a) != Words.keys(b) }
 
     /// No text, but the recording is safe.
-    private func keep(_ take: Take, because error: Error) {
-        Log.write("failed after \(Int(take.length)) s: \(error)")
-        let saved = History.shared.keep(pcm: take.utterance.pcm)
-        guard current === take else { return }
-        failedTake = saved
-        fail(Self.failure(from: error))
+    private func keep(_ take: Take, because failure: Failure, saved: UnsentTake? = nil) {
+        guard !take.isCancelled else { return }
+        Log.write("failed after \(Int(take.length)) s: \(failure.forLog)")
+        let saved = saved ?? History.shared.keep(pcm: take.utterance.pcm)
+        close(take)
+        report(failure, of: take, saved: saved)
+    }
+
+    /// Shows what went wrong, at once or as soon as nobody is speaking.
+    private func report(_ failure: Failure, of take: Take, saved: UnsentTake?) {
+        if current === take || !phase.isBusy {
+            if current === take { current = nil }
+            failedTake = saved
+            fail(failure)
+        } else if !failure.isHint {
+            missed = (failure, saved)
+        }
+    }
+
+    /// LiteLLM answers a WebSocket with 403 for a wrong key, for a missing
+    /// extension and when its database is down. Only asking again tells.
+    private static func diagnose(_ error: Error) async -> Failure {
+        guard case .refused(let status)? = error as? LiveError, status == 401 || status == 403,
+              let target = Preferences.shared.target else { return failure(from: error) }
+        switch await ConnectionCheck.reason(server: target.server, key: target.key) {
+        case .relayMissing?: return .relayMissing
+        case .serverError(let status)?: return .server(status)
+        case .noAnswer?, .hostNotFound?: return .offline
+        default: return .keyRefused
+        }
     }
 
     static func failure(from error: Error) -> Failure {
@@ -349,6 +525,7 @@ final class Dictation: ObservableObject {
             if status == 401 || status == 403 { return .keyRefused }
             if status == 404 { return .relayMissing }
             return .server(status)
+        case .rejected(LiveError.quota, _): return .quota
         case .rejected(_, let message): return .gemini(message)
         case .unreachable, .dropped, .timeout: return .offline
         }
@@ -367,9 +544,9 @@ final class Dictation: ObservableObject {
         current = take
         failedTake = nil
         live.reset()
-        utterance.onPreview = { [weak self] text in
+        utterance.onPreview = { [weak self, weak take] text in
             let shown = Tidy.preview(text)
-            DispatchQueue.main.async { if self?.current === take { self?.live.show(shown) } }
+            DispatchQueue.main.async { if let take, self?.current === take { self?.live.show(shown) } }
         }
         phase = .finishing
         let previous = line
@@ -377,15 +554,13 @@ final class Dictation: ObservableObject {
             do {
                 let outcome = try await utterance.finish()
                 await previous?.value
-                History.shared.discard(saved)
-                await self?.arrive(outcome, of: take, isDead: false)
+                await self?.arrive(outcome, of: take, isDead: false, saved: saved)
             } catch is CancellationError {
                 await previous?.value
             } catch {
+                let failure = await Self.diagnose(error)
                 await previous?.value
-                guard let self, self.current === take else { return }
-                self.failedTake = saved
-                self.fail(Self.failure(from: error))
+                self?.keep(take, because: failure, saved: saved)
             }
         }
     }
@@ -399,15 +574,15 @@ final class Dictation: ObservableObject {
         defer { resending.remove(saved.id) }
         do {
             let outcome = try await utterance.finish()
+            guard !outcome.text.isEmpty else { return .noText }
             History.shared.discard(saved)
-            guard !outcome.text.isEmpty else { return .nothingHeard }
             lastText = outcome.text
             Inserter.copy(outcome.text)
             History.shared.add(Entry(date: saved.date, duration: saved.duration, text: outcome.text,
                                      rawText: differs(outcome.heard, outcome.text) ? outcome.heard : nil))
             return nil
         } catch {
-            return Self.failure(from: error)
+            return await Self.diagnose(error)
         }
     }
 
@@ -424,13 +599,24 @@ final class Dictation: ObservableObject {
 
     // ------------------------------------------------------------ endings
 
-    private func fail(_ failure: Failure) {
+    private func fail(_ failure: Failure, quietly: Bool = false) {
         stopClock()
-        listener.reset()
-        if !failure.isHint { Sounds.failure() }
+        Stage.shared.moveToCurrentScreen()
+        if !failure.isHint, !quietly { Sounds.failure() }
         phase = .failed(failure)
-        // Something with a button stays longer than something to read.
+        let text = FailureText(failure)
+        if !quietly { announce(text.detail.isEmpty ? text.title : text.title + ". " + text.detail) }
+        // Something with a button stays longer than something to read. Who
+        // has it read aloud decides for themselves when it goes.
+        if !failure.isHint, NSWorkspace.shared.isVoiceOverEnabled { rest?.cancel(); return }
         rest(after: failure.isHint ? 2.4 : 9)
+    }
+
+    private func announce(_ text: String) {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+            .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+        ])
     }
 
     /// The bar goes back to sleep.
@@ -438,7 +624,7 @@ final class Dictation: ObservableObject {
         rest?.cancel()
         guard !phase.isBusy else { return }
         current = nil
-        settle(.idle)
+        goOn()
     }
 
     private func rest(after seconds: Double) {

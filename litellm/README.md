@@ -59,13 +59,18 @@ LiteLLM listens on `127.0.0.1:4000` only; put a reverse proxy with HTTPS in fron
 
 ## A key for the app
 
-Do not put the master key on your Mac. Create a key that can use this one model and nothing else:
+Do not put the master key on your Mac. Create a key that can dictate and nothing else:
 
 ```sh
 curl https://litellm.example.com/key/generate \
   -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H "Content-Type: application/json" \
-  -d '{"key_alias": "openwhisper", "models": ["gemini-transcribe-live-1"], "key_type": "llm_api"}'
+  -d '{"key_alias": "openwhisper", "models": ["gemini-transcribe-live-1"],
+       "allowed_routes": ["/gemini/openwhisper/health", "/gemini/openwhisper/live"]}'
 ```
+
+`allowed_routes` matters. LiteLLM passes every other request below `/gemini/` on to Google with your
+Gemini key, and does not compare those with the model list. Without it, the key could also reach files
+and agents of your Google project.
 
 The `key` in the answer goes into OpenWhisper. The admin page (`/ui`, Virtual Keys) works too, once
 the model is in your `model_list` as in [`config.yaml`](config.yaml). LiteLLM needs a database to
@@ -149,7 +154,8 @@ connection closes:
 |---|---|
 | `gemini_key_missing` | Neither `GEMINI_API_KEY` nor `GOOGLE_API_KEY` is set on the server. |
 | `gemini_refused` | Google rejects the request, most often because the Gemini key is not valid. The message is Google's. |
-| `gemini_unreachable` | No connection to Google, the connection broke, or Google reports a fault or a used-up quota. Trying again can help. |
+| `gemini_unreachable` | No connection to Google, the connection broke, or Google reports a fault. Trying again can help. |
+| `gemini_quota` | The quota of the Gemini project is used up, for this minute or for today. |
 | `bad_request` | Wrong model, a first message that is no setup, a message over 1 MiB, or a session over 12 minutes. |
 
 LiteLLM's log has the same code and message in a line with `openwhisper-live`.

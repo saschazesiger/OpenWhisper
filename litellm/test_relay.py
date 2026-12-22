@@ -81,7 +81,7 @@ class Google:
                 elif self.mode == "last_words":
                     await ws.send("one")
                     await ws.send("two")
-                    return await ws.close(1011, "quota")
+                    return await ws.close(1011, "You exceeded your current quota")
                 elif self.mode == "normal_close":
                     return await ws.close(1000, "bye")
                 elif self.mode == "vanish":
@@ -148,6 +148,8 @@ class LiteLLM:
             with opener.open(request, timeout=20) as response:
                 return response.status, json.loads(response.read())
         except urllib.error.HTTPError as error:
+            with contextlib.suppress(ValueError):
+                return error.code, json.loads(error.read())
             return error.code, {}
 
     async def ready(self) -> None:
@@ -249,11 +251,22 @@ async def check_virtual_keys(proxy: LiteLLM) -> None:
         ("unrestricted", key(), True),
         ("limited to this model", key(models=[MODEL]), True),
         ("limited to another model", key(models=["other-model"]), False),
+        ("the one the app and the README ask for", key(models=[MODEL], allowed_routes=[HEALTH, LIVE]), True),
     ):
         status, _ = proxy.get(HEALTH, value)
         check(f"virtual key, {name}: health", (status == 200) == allowed, status)
         status = await handshake_status(proxy, key=value)
         check(f"virtual key, {name}: live", status == (101 if allowed else 403), status)
+
+    # `value` is the last one. LiteLLM would pass these on to Google with the server's key.
+    for path in ("/gemini/v1beta/files", "/v1/models", "/key/info"):
+        status, answer = proxy.get(path, value)
+        check(f"and it opens nothing else: {path}", status in (401, 403), (status, answer))
+    # The app reads this sentence to tell a limited key from a wrong one.
+    said = str(proxy.get("/v1/models", value)[1]).lower()
+    check("LiteLLM says that it is about the route", "route" in said and "allowed" in said, said)
+    said = str(proxy.get("/v1/models", "sk-wrong")[1]).lower()
+    check("and does not say so for a wrong key", not ("route" in said and "allowed" in said), said)
 
 
 async def check_bad_requests(proxy: LiteLLM, google: Google) -> None:
@@ -348,6 +361,9 @@ async def check_google_faults(proxy: LiteLLM, google: Google) -> None:
     google.mode = "503"
     result = await refused(proxy)
     check("Google answers 503", result[:2] == ("gemini_unreachable", 1011), result)
+    google.mode = "429"
+    result = await refused(proxy)
+    check("Google answers 429", result[:2] == ("gemini_quota", 1011), result)
     google.mode = "key_in_reason"
     result = await refused(proxy)
     expected = ("gemini_refused", 1008, "Consumer 'api_key:***' has been suspended.")
@@ -363,8 +379,8 @@ async def check_google_faults(proxy: LiteLLM, google: Google) -> None:
             return await ending(ws)
 
     result = await close_after("last_words")
-    expected = (["one", "two"], "gemini_unreachable", 1011, "quota")
-    check("frames before Google's close arrive", result == expected, result)
+    expected = (["one", "two"], "gemini_quota", 1011, "You exceeded your current quota")
+    check("frames before Google's close arrive, and a used-up quota is named", result == expected, result)
     result = await close_after("normal_close")
     check("normal close is no error", result == ([], None, 1000, "bye"), result)
 
@@ -395,6 +411,10 @@ async def main() -> None:
         await check_access(proxy, keyless)
         if os.getenv("DATABASE_URL"):
             await check_virtual_keys(proxy)
+        elif os.getenv("CI") and sys.platform == "linux":
+            check("virtual keys are checked in CI", False, "DATABASE_URL is not set")
+        else:
+            print("----  virtual keys: skipped, DATABASE_URL is not set")
         await check_bad_requests(proxy, google)
         await check_bytes(proxy, google)
         await check_dictation(proxy, google)

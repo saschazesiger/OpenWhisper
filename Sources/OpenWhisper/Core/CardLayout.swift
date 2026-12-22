@@ -43,9 +43,12 @@ struct CardLayout: Equatable {
                 if word.breaks > 0 {
                     x = 0
                     y += metrics.lineHeight + (word.breaks > 1 ? metrics.paragraph : 0)
-                } else if x + width > metrics.width {
-                    x = 0
-                    y += metrics.lineHeight
+                } else {
+                    if word.isGlued { x -= metrics.space }
+                    if x + width > metrics.width {
+                        x = 0
+                        y += metrics.lineHeight
+                    }
                 }
             }
             layout.items.append(Item(id: word.id, text: word.text, x: x, y: y, width: width,

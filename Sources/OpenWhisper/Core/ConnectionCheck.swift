@@ -20,6 +20,10 @@ enum ConnectionProblem: Equatable {
     case noAnswer(detail: String)
     case hostNotFound
     case certificate
+    /// The address says https, the port speaks http.
+    case notEncrypted
+    /// The server sends us elsewhere, and not just from http to https.
+    case redirected(to: String)
     /// Something answers, but it is not LiteLLM.
     case notLiteLLM(status: Int)
     /// Wrong, expired, over budget, or not allowed to use the model.
@@ -29,6 +33,7 @@ enum ConnectionProblem: Equatable {
     case geminiKeyMissing
     case geminiKeyRefused(detail: String)
     case geminiUnreachable(detail: String)
+    case geminiQuota
     /// Plain requests pass, the WebSocket does not: a reverse proxy.
     case noWebSocket(status: Int?)
     case liveFailed(detail: String)
@@ -36,10 +41,10 @@ enum ConnectionProblem: Equatable {
 
     var step: ConnectionStep {
         switch self {
-        case .badAddress, .noAnswer, .hostNotFound, .certificate, .notLiteLLM, .serverError: return .server
+        case .badAddress, .noAnswer, .hostNotFound, .certificate, .notEncrypted, .redirected, .notLiteLLM, .serverError: return .server
         case .keyRefused: return .key
         case .relayMissing, .relayOutdated: return .relay
-        case .geminiKeyMissing, .geminiKeyRefused, .geminiUnreachable: return .gemini
+        case .geminiKeyMissing, .geminiKeyRefused, .geminiUnreachable, .geminiQuota: return .gemini
         case .noWebSocket, .liveFailed: return .live
         }
     }
@@ -47,7 +52,7 @@ enum ConnectionProblem: Equatable {
 
 enum ConnectionCheck {
     static let healthPath = "/gemini/openwhisper/health"
-    private static let livePath = "/gemini/openwhisper/live"
+    static let livePath = "/gemini/openwhisper/live"
     /// The version of litellm/openwhisper_live.py this app needs.
     static let relayVersion = 1
 
@@ -57,32 +62,84 @@ enum ConnectionCheck {
     }
 
     /// `reached` is called on the way, once for every step that is fine.
-    static func run(address: String, key: String, reached: @escaping @Sendable (ConnectionStep) -> Void) async -> Result {
-        guard let server = ServerAddress(address) else { return .failure(.badAddress) }
+    /// The address comes back too: a server that insists on https is asked
+    /// that way from then on.
+    static func run(address: String, key: String,
+                    reached: @escaping @Sendable (ConnectionStep) -> Void) async -> (result: Result, server: ServerAddress?) {
+        guard let typed = ServerAddress(address) else { return (.failure(.badAddress), nil) }
+        var server = typed
         do {
+            server = try await findLiteLLM(typed)
+            reached(.server)
             try await checkRelay(server: server, key: key, reached: reached)
             let time = try await checkLive(server: server, key: key)
             reached(.gemini)
             reached(.live)
-            return .success(milliseconds: time)
+            return (.success(milliseconds: time), server)
         } catch let problem as Problem {
-            return .failure(problem.what)
+            return (.failure(problem.what), server)
         } catch {
-            return .failure(.liveFailed(detail: error.localizedDescription))
+            return (.failure(.liveFailed(detail: error.localizedDescription)), server)
         }
+    }
+
+    /// A dictation was refused. Why? Nil: right now nothing is wrong.
+    static func reason(server: ServerAddress, key: String) async -> ConnectionProblem? {
+        do {
+            try await checkRelay(server: findLiteLLM(server), key: key, reached: { _ in })
+            return nil
+        } catch { return (error as? Problem)?.what }
+    }
+
+    /// With the master key: makes a key that can dictate and nothing else.
+    static func makeLimitedKey(server: ServerAddress, master: String) async -> String? {
+        var request = URLRequest(url: server.url("/key/generate"))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(master)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let wish: [String: Any] = [
+            "key_alias": "openwhisper-" + UUID().uuidString.prefix(6).lowercased(),
+            "models": [GeminiLive.model], "allowed_routes": [healthPath, livePath],
+        ]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: wish)
+        guard let (data, response) = try? await network.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let key = answer["key"] as? String, key.hasPrefix("sk-"), key != master else { return nil }
+        // Only a key that really works may replace the one that does.
+        guard let (status, _, _) = try? await get(server.url(healthPath), key: key), status == 200 else { return nil }
+        return key
     }
 
     private struct Problem: Error { let what: ConnectionProblem }
 
     // ------------------------------------------------------------ over HTTP
 
+    /// Asks without the key, so a wrong address never gets to see it.
+    private static func findLiteLLM(_ server: ServerAddress) async throws -> ServerAddress {
+        let path = "/health/liveliness"
+        let (status, body, location) = try await get(server.url(path), key: nil)
+        if (300..<400).contains(status) {
+            guard let location, let target = URL(string: location, relativeTo: server.url(path))?.absoluteURL,
+                  target.scheme == "https", target.host?.lowercased() == server.host.lowercased(), target.path.hasSuffix(path),
+                  let secure = ServerAddress(String(target.absoluteString.dropLast(path.count))), !server.isEncrypted
+            else { throw Problem(what: .redirected(to: String((location ?? "?").prefix(200)))) }
+            return try await findLiteLLM(secure)
+        }
+        if status >= 500 { throw Problem(what: .serverError(status: status)) }
+        // Many a web page answers 200 to everything. LiteLLM says a sentence.
+        guard status == 200, String(decoding: body.prefix(200), as: UTF8.self).lowercased().contains("alive") else {
+            throw Problem(what: .notLiteLLM(status: status))
+        }
+        return server
+    }
+
     private static func checkRelay(server: ServerAddress, key: String,
                                    reached: @Sendable (ConnectionStep) -> Void) async throws {
-        let (status, body) = try await get(server.url(healthPath), key: key)
+        let (status, body, _) = try await get(server.url(healthPath), key: key)
         let answer = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
 
         if status == 200, answer?["service"] as? String == "openwhisper-live" {
-            reached(.server)
             reached(.key)
             guard answer?["version"] as? Int ?? 0 >= relayVersion else { throw Problem(what: .relayOutdated) }
             reached(.relay)
@@ -90,27 +147,31 @@ enum ConnectionCheck {
             return
         }
 
-        // Not the answer we hoped for. This address answers on every
-        // LiteLLM, without a key, and tells the cases apart.
-        let (alive, _) = try await get(server.url("/health/liveliness"), key: nil)
-        guard alive == 200 else {
-            if status >= 500 { throw Problem(what: .serverError(status: status)) }
-            throw Problem(what: .notLiteLLM(status: status))
-        }
-        reached(.server)
-
         // Without the extension LiteLLM's own /gemini route answers, and that
         // refuses every key. So ask the extension something that needs no
         // key: if it is there, the refusal was about the key.
-        let refusal = Problem(what: .keyRefused(detail: message(in: answer)))
-        let (installed, _) = try await get(server.url(livePath), key: nil)
-        if installed == 426 { throw refusal }
+        let (installed, _, _) = try await get(server.url(livePath), key: nil)
+        if installed == 426 {
+            // The database with the keys is down. The key may be fine.
+            if status >= 500 { throw Problem(what: .serverError(status: status)) }
+            throw Problem(what: .keyRefused(detail: message(in: answer)))
+        }
         // It is not there. Say so only if the key itself is fine, because the
         // key comes first.
-        let (models, _) = try await get(server.url("/v1/models"), key: key)
-        if [400, 401, 403].contains(models) { throw refusal }
+        let (models, said, _) = try await get(server.url("/v1/models"), key: key)
+        let refusal = (try? JSONSerialization.jsonObject(with: said)) as? [String: Any]
+        if [400, 401, 403].contains(models), !isAboutRoute(refusal) {
+            throw Problem(what: .keyRefused(detail: message(in: refusal)))
+        }
         reached(.key)
         throw Problem(what: .relayMissing)
+    }
+
+    /// A key made for dictation only may not list the models. LiteLLM then
+    /// complains about the address and not about the key.
+    private static func isAboutRoute(_ answer: [String: Any]?) -> Bool {
+        let text = message(in: answer).lowercased()
+        return text.contains("route") && text.contains("allowed")
     }
 
     /// LiteLLM's own words, such as "Budget has been exceeded".
@@ -124,16 +185,17 @@ enum ConnectionCheck {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 10
         configuration.timeoutIntervalForResource = 15
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: NoRedirects.shared, delegateQueue: nil)
     }()
 
-    private static func get(_ url: URL, key: String?) async throws -> (Int, Data) {
+    private static func get(_ url: URL, key: String?) async throws -> (Int, Data, location: String?) {
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let key { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         do {
             let (data, response) = try await network.data(for: request)
-            return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+            let answer = response as? HTTPURLResponse
+            return (answer?.statusCode ?? 0, data, answer?.value(forHTTPHeaderField: "Location"))
         } catch {
             throw Problem(what: describe(error))
         }
@@ -143,7 +205,8 @@ enum ConnectionCheck {
         guard let error = error as? URLError else { return .noAnswer(detail: error.localizedDescription) }
         switch error.code {
         case .cannotFindHost, .dnsLookupFailed: return .hostNotFound
-        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+        case .secureConnectionFailed: return .notEncrypted
+        case .serverCertificateUntrusted, .serverCertificateHasBadDate,
              .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot: return .certificate
         default: return .noAnswer(detail: error.localizedDescription)
         }
@@ -193,6 +256,7 @@ enum ConnectionCheck {
         case .rejected(let code, let message):
             switch code {
             case "gemini_key_missing": return .geminiKeyMissing
+            case LiveError.quota: return .geminiQuota
             case "gemini_unreachable": return .geminiUnreachable(detail: message)
             case "gemini_refused": return .geminiKeyRefused(detail: message)
             default: return .liveFailed(detail: message)

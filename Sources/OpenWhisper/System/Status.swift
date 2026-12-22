@@ -40,6 +40,7 @@ final class SystemStatus: ObservableObject {
         if control != self.control { self.control = control; Log.write("control -> \(control)") }
         let microphone = Permissions.microphone
         if microphone != self.microphone { self.microphone = microphone; Log.write("microphone -> \(microphone.rawValue)") }
+        if !Demo.isOn, timer != nil { HotkeyMonitor.shared.look() }
         let works = HotkeyMonitor.shared.isRunning
         if works != keyWorks { keyWorks = works }
     }

@@ -114,13 +114,16 @@ final class Preferences: ObservableObject {
         server = defaults.string(forKey: "server") ?? ""
         isVerified = defaults.bool(forKey: "verified")
         hotkeyPaused = defaults.bool(forKey: "hotkeyPaused")
-        verbatim = defaults.bool(forKey: "verbatim")
+        // Version 1 kept three things under other names.
+        let hadVersion1 = defaults.object(forKey: "style") != nil || defaults.object(forKey: "model") != nil
+        verbatim = defaults.object(forKey: "verbatim") as? Bool ?? (defaults.string(forKey: "style") == "verbatim")
         vocabulary = defaults.stringArray(forKey: "vocabulary") ?? []
         microphone = defaults.string(forKey: "microphone") ?? ""
         autoPaste = defaults.bool(forKey: "autoPaste")
         restoreClipboard = defaults.bool(forKey: "restoreClipboard2")
         keepHistory = defaults.bool(forKey: "keepHistory")
-        showIdleBar = defaults.bool(forKey: "showIdleBar")
+        showIdleBar = defaults.object(forKey: "showIndicator") as? Bool == false && !Self.isStored("showIdleBar")
+            ? false : defaults.bool(forKey: "showIdleBar")
         showCard = defaults.bool(forKey: "showCard")
         playSounds = defaults.bool(forKey: "playSounds")
         setupDone = defaults.bool(forKey: "setupDone")
@@ -129,6 +132,8 @@ final class Preferences: ObservableObject {
             language = SpokenLanguage.find(code)
         } else if let old = defaults.string(forKey: "language"), let known = SpokenLanguage.fromOldName(old) {
             language = known
+        } else if hadVersion1 {
+            language = SpokenLanguage.find("")
         } else {
             language = SpokenLanguage.ofSystem()
         }
@@ -147,6 +152,11 @@ final class Preferences: ObservableObject {
             apiKey = key
         }
         if Demo.isOn { Demo.prepare(self) }
+    }
+
+    /// Set by the user, not merely a default.
+    private static func isStored(_ key: String) -> Bool {
+        Bundle.main.bundleIdentifier.flatMap { UserDefaults.standard.persistentDomain(forName: $0) }?[key] != nil
     }
 
     private func save(_ value: Any, _ key: String) {

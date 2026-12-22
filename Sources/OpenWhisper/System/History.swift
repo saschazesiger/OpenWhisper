@@ -47,7 +47,6 @@ final class History: ObservableObject {
 
     /// Months of daily use. Older ones fall off the end.
     private let maximum = 3_000
-    private let maximumUnsent = 10
 
     private let url = AppFolder.url.appendingPathComponent("history.json")
     private let unsentFolder = AppFolder.url.appendingPathComponent("Unsent", isDirectory: true)
@@ -101,6 +100,11 @@ final class History: ObservableObject {
     func clear() {
         entries = []
         save()
+        unsent.forEach(discard)
+        let files = (try? FileManager.default.contentsOfDirectory(at: AppFolder.url, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("history-unreadable-") {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     func search(_ query: String) -> [Entry] {
@@ -124,12 +128,25 @@ final class History: ObservableObject {
         guard !Demo.isOn, pcm.count > GeminiLive.sampleRate / 2 else { return nil }
         try? FileManager.default.createDirectory(at: unsentFolder, withIntermediateDirectories: true)
         let date = Date()
-        let file = unsentFolder.appendingPathComponent("\(Int(date.timeIntervalSince1970 * 1_000)).pcm")
+        var stamp = Int(date.timeIntervalSince1970 * 1_000)
+        while FileManager.default.fileExists(atPath: unsentFolder.appendingPathComponent("\(stamp).pcm").path) { stamp += 1 }
+        let file = unsentFolder.appendingPathComponent("\(stamp).pcm")
         guard (try? pcm.write(to: file, options: .atomic)) != nil else { return nil }
         let take = UnsentTake(url: file, date: date, duration: Double(pcm.count) / Double(GeminiLive.sampleRate * 2))
         unsent.insert(take, at: 0)
-        while unsent.count > maximumUnsent { discard(unsent[unsent.count - 1]) }
+        tidyUp()
         return take
+    }
+
+    /// Recordings are kept for a month, or for a day when no history is
+    /// wanted, and never more than half a gigabyte.
+    private func tidyUp() {
+        let oldest = Date().addingTimeInterval(-(Preferences.shared.keepHistory ? 30 : 1) * 86_400)
+        var size = 0.0
+        for take in unsent {
+            size += take.duration * Double(GeminiLive.sampleRate * 2)
+            if take.date < oldest || size > 500_000_000 { Log.write("an old recording was deleted"); discard(take) }
+        }
     }
 
     func discard(_ take: UnsentTake) {
@@ -146,6 +163,7 @@ final class History: ObservableObject {
             return UnsentTake(url: file, date: Date(timeIntervalSince1970: stamp / 1_000),
                               duration: Double(size) / Double(GeminiLive.sampleRate * 2))
         }.sorted { $0.date > $1.date }
+        tidyUp()
     }
 
     // ------------------------------------------------------------ disk

@@ -44,7 +44,15 @@ final class MainWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
 
     func open(_ section: AppSection? = nil) {
-        if let section { Navigation.shared.section = section }
+        let navigation = Navigation.shared
+        if let section {
+            navigation.section = section
+            // The setup has a page for the connection. For anything else it
+            // makes room.
+            if navigation.isSettingUp {
+                if section == .connection { navigation.step = .connection } else { navigation.isSettingUp = false }
+            }
+        }
         let window = window ?? make()
         self.window = window
         SystemStatus.shared.watch(true)
@@ -53,9 +61,11 @@ final class MainWindow: NSObject, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    func startSetup() {
+    func startSetup(at step: SetupStep? = nil) {
         let navigation = Navigation.shared
-        if !navigation.isSettingUp { navigation.step = .welcome }
+        if let step { navigation.step = step }
+        else if !Preferences.shared.hasConnection { navigation.step = .connection }
+        else if !navigation.isSettingUp { navigation.step = .welcome }
         navigation.isSettingUp = true
         open()
     }
@@ -78,6 +88,12 @@ final class MainWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         SystemStatus.shared.watch(false)
+        // Closed in the middle: the next click leads to the app itself, and
+        // the setup comes back at the next start.
+        if Navigation.shared.isSettingUp {
+            Navigation.shared.isSettingUp = false
+            if Preferences.shared.isVerified, SystemStatus.shared.allGranted { Preferences.shared.setupDone = true }
+        }
         // The views go as well: a closed window should not cost memory.
         DispatchQueue.main.async { self.window?.delegate = nil; self.window?.contentView = nil; self.window = nil }
     }

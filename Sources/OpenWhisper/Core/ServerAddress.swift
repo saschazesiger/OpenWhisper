@@ -66,7 +66,7 @@ struct ServerAddress: Equatable {
     static func isLocal(_ host: String) -> Bool {
         let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         if host == "localhost" || host == "::1" || host.hasSuffix(".local") || host.hasSuffix(".lan")
-            || host.hasSuffix(".internal") || host.hasSuffix(".home.arpa") { return true }
+            || host == "fritz.box" || host.hasSuffix(".fritz.box") || host.hasSuffix(".internal") || host.hasSuffix(".home.arpa") { return true }
         let numbers = host.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
         if numbers.count == 4, numbers.allSatisfy({ $0 != nil }) {
             let n = numbers.compactMap { $0 }

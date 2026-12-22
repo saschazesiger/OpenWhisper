@@ -201,6 +201,18 @@ private struct ProblemView: View {
             return (tr("The certificate is not trusted", "Dem Zertifikat wird nicht vertraut"),
                     tr("It is expired, made for another name, or self-signed. Install a valid one on the server, for example with Let's Encrypt.",
                        "Es ist abgelaufen, für einen anderen Namen ausgestellt oder selbst signiert. Installiere auf dem Server ein gültiges, zum Beispiel mit Let's Encrypt."), nil)
+        case .notEncrypted:
+            return (tr("This port does not speak https", "Dieser Port spricht kein https"),
+                    tr("LiteLLM itself only speaks http. In your own network start the address with http://. For access from outside, put a reverse proxy with a certificate in front.",
+                       "LiteLLM selbst spricht nur http. Schreib die Adresse im eigenen Netz mit http:// am Anfang. Für Zugriff von aussen gehört ein Reverse Proxy mit Zertifikat davor."), nil)
+        case .redirected(let target):
+            return (tr("The server points to another address", "Der Server verweist auf eine andere Adresse"),
+                    tr("Enter the address where LiteLLM itself answers. If a login page stands in front of it, it has to let this app through. The server points to:",
+                       "Trag die Adresse ein, unter der LiteLLM selbst antwortet. Steht eine Anmeldeseite davor, muss sie diese App durchlassen. Der Server verweist auf:") + "\n" + target, nil)
+        case .geminiQuota:
+            return (tr("Google's quota is used up", "Das Kontingent bei Google ist aufgebraucht"),
+                    tr("Everything is set up correctly. The free tier has limits per minute and per day. Try again later, or switch on billing in Google AI Studio.",
+                       "Es ist alles richtig eingerichtet. Das Gratiskontingent gilt pro Minute und pro Tag. Versuch es später nochmal oder aktiviere in Google AI Studio die Abrechnung."), nil)
         case .noAnswer(let detail):
             return (tr("The server does not answer", "Der Server antwortet nicht"),
                     tr("Is LiteLLM running, and is the port right (usually 4000)? In a home network macOS must also allow the app to reach local devices.",
@@ -275,7 +287,8 @@ enum Snippets {
     curl https://litellm.example.com/key/generate \\
       -H "Authorization: Bearer $LITELLM_MASTER_KEY" \\
       -H "Content-Type: application/json" \\
-      -d '{"key_alias": "openwhisper", "models": ["\(GeminiLive.model)"], "key_type": "llm_api"}'
+      -d '{"key_alias": "openwhisper", "models": ["\(GeminiLive.model)"],
+           "allowed_routes": ["\(ConnectionCheck.healthPath)", "\(ConnectionCheck.livePath)"]}'
     """
 }
 
@@ -318,7 +331,7 @@ struct Prerequisites: View {
                 "Eine Datei. Ohne sie lässt LiteLLM den Live-Text und die Bereinigung weg. Leg sie neben config.yaml und ergänze diese Zeilen:")) {
             HStack(spacing: 8) {
                 Button(tr("Save openwhisper_live.py …", "openwhisper_live.py sichern …")) { connection.saveExtension() }.buttonStyle(.main)
-                savedButton
+                savedButton(connection.extensionFolder)
             }
             CodeBlock(text: Snippets.config)
             hint(tr("In Docker the file has to be mounted as well. Then restart LiteLLM.",
@@ -326,8 +339,8 @@ struct Prerequisites: View {
             CodeBlock(text: Snippets.volume)
         }
         step(4, tr("A LiteLLM key for this app", "Ein LiteLLM-Schlüssel für diese App"),
-             tr("Best a key of its own that may use only this model. Create it in the LiteLLM admin page or like this:",
-                "Am besten ein eigener, der nur dieses Modell benutzen darf. Erstell ihn auf der Admin-Seite von LiteLLM oder so:")) {
+             tr("A key of its own that can dictate and nothing else. LiteLLM needs its database for this (DATABASE_URL).",
+                "Ein eigener Schlüssel, der nur diktieren darf. LiteLLM braucht dafür seine Datenbank (DATABASE_URL).")) {
             CodeBlock(text: Snippets.key)
             hint(tr("LiteLLM does not count this traffic, so budgets there do not limit it. Set a spending limit in Google AI Studio.",
                     "LiteLLM zählt diesen Verkehr nicht mit, Budgets dort begrenzen ihn also nicht. Setz ein Ausgabenlimit in Google AI Studio."))
@@ -352,16 +365,18 @@ struct Prerequisites: View {
              tr("OpenWhisper writes everything for you: LiteLLM, database, extension and random passwords. Address and key above are filled in as well.",
                 "OpenWhisper schreibt alles für dich: LiteLLM, Datenbank, Erweiterung und zufällige Passwörter. Adresse und Schlüssel oben sind danach auch ausgefüllt.")) {
             HStack(spacing: 8) {
-                Button(tr("Create folder …", "Ordner anlegen …")) { connection.saveKit(geminiKey: geminiKey); if connection.saveError == nil { geminiKey = "" } }
+                Button(tr("Create folder …", "Ordner anlegen …")) { if connection.saveKit(geminiKey: geminiKey) { geminiKey = "" } }
                     .buttonStyle(.main)
                     .disabled(geminiKey.trimmingCharacters(in: .whitespaces).isEmpty)
-                savedButton
+                savedButton(connection.kitFolder)
             }
         }
         step(4, tr("Start it", "Starten"),
              tr("In Terminal, inside that folder. The first start takes a minute or two. Then check the connection above.",
                 "Im Terminal, in diesem Ordner. Der erste Start dauert ein bis zwei Minuten. Danach oben die Verbindung prüfen.")) {
-            CodeBlock(text: connection.savedFolder.map { "cd \"\($0.path)\" && \(Snippets.compose)" } ?? Snippets.compose)
+            CodeBlock(text: connection.kitFolder.map { "cd \"\($0.path)\" && \(Snippets.compose)" } ?? Snippets.compose)
+            hint(tr("With the first check the app makes itself a key that can only dictate. The master key stays in the folder's .env file.",
+                    "Bei der ersten Prüfung holt sich die App einen Schlüssel, der nur diktieren darf. Der Hauptschlüssel bleibt in der Datei .env des Ordners."))
             hint(tr("On another machine: copy the folder there, put https in front, and enter that address above.",
                     "Auf einem anderen Gerät: Ordner dorthin kopieren, https davorsetzen und oben diese Adresse eintragen."))
         }
@@ -378,8 +393,8 @@ struct Prerequisites: View {
     }
 
     @ViewBuilder
-    private var savedButton: some View {
-        if let folder = connection.savedFolder {
+    private func savedButton(_ folder: URL?) -> some View {
+        if let folder {
             Button(tr("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.open(folder) }.buttonStyle(.quiet)
         }
     }

@@ -115,7 +115,7 @@ private struct Hero: View {
                     .foregroundStyle(.white.opacity(0.62))
             }
             Spacer(minLength: 0)
-            Button { dictation.toggle() } label: {
+            Button { dictation.toggle(fromWindow: true) } label: {
                 ZStack {
                     Circle().fill(.white.opacity(0.10))
                     Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1)
@@ -195,7 +195,7 @@ private struct EntryRow: View {
                 if let app = entry.app { Text("·"); Text(app) }
                 Text("·"); Text(tr("\(entry.words) words", entry.words == 1 ? "1 Wort" : "\(entry.words) Wörter"))
                 Spacer()
-                if isHot || isOpen {
+                Group {
                     if entry.rawText != nil {
                         icon(showsRaw ? "sparkles" : "text.quote", showsRaw ? tr("Show cleaned text", "Bereinigten Text zeigen") : tr("Show wording", "Wortlaut zeigen")) {
                             withAnimation(Motion.soft) { showsRaw.toggle(); isOpen = true }
@@ -204,6 +204,8 @@ private struct EntryRow: View {
                     icon("trash", tr("Delete", "Löschen")) { withAnimation(Motion.soft) { history.delete(entry) } }
                     icon("doc.on.doc", tr("Copy", "Kopieren")) { Inserter.copy(showsRaw ? entry.rawText ?? entry.text : entry.text) }
                 }
+                // Always there for the keyboard and for VoiceOver.
+                .opacity(isHot || isOpen ? 1 : 0.001)
             }
             .font(.system(size: 11.5))
             .foregroundStyle(.secondary)

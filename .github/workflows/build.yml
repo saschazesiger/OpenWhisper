@@ -79,6 +79,19 @@ jobs:
   relay:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # LiteLLM keeps its keys in a database. Without one, nobody would notice if
+    # a key for another model were let through.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: litellm
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: litellm
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U litellm" --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://litellm:test@127.0.0.1:5432/litellm
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -87,6 +100,10 @@ jobs:
           cache: pip
           cache-dependency-path: litellm/requirements-test.txt
       - run: pip install -q -r litellm/requirements-test.txt
+      - name: Prepare LiteLLM's database client
+        run: |
+          cd "$(python -c 'import pathlib, litellm; print(pathlib.Path(litellm.__file__).parent / "proxy")')"
+          prisma generate
       - run: python litellm/test_relay.py
 
   # The finished app, a virtual microphone, and a sentence that has to arrive.

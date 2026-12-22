@@ -86,7 +86,7 @@ final class Utterance: @unchecked Sendable {
                     return
                 }
                 if let hopeless = self.hopeless {
-                    self.isOver = true
+                    self.end()
                     continuation.resume(throwing: hopeless)
                     return
                 }
@@ -269,7 +269,11 @@ final class Utterance: @unchecked Sendable {
         let heard = doubted?.heard ?? text.heard
         var words = Tidy.fillersRemoved(text.finished)
         // Even the word-for-word pass can fall short of what was heard live.
-        if Plausibility.doubt(heard: heard, cleaned: words) != nil { words = Tidy.fillersRemoved(heard) }
+        // Smaller differences are for the better: this pass heard it all in
+        // one piece.
+        if let doubt = Plausibility.doubt(heard: heard, cleaned: words), doubt != .obeyed {
+            words = Tidy.fillersRemoved(heard)
+        }
         if settings.mode == .verbatim, !text.finished.isEmpty, words == Tidy.fillersRemoved(text.finished) {
             // The user asked for every word, fillers included.
             words = text.finished
@@ -279,6 +283,8 @@ final class Utterance: @unchecked Sendable {
 
     private func deliver(_ outcome: Outcome) {
         end()
+        // Up to 19 MB. Without a text the caller may want to keep it.
+        if !outcome.text.isEmpty { recording = Data() }
         answer?.resume(returning: outcome)
         answer = nil
     }
@@ -289,7 +295,13 @@ final class Utterance: @unchecked Sendable {
         generation += 1
         session?.close()
         session = nil
+        onPreview = nil
+        onLink = nil
+        onFatal = nil
     }
+
+    /// Seconds recorded so far.
+    var seconds: Double { queue.sync { Double(recording.count) / Double(GeminiLive.sampleRate * 2) } }
 
     /// After the key is up, silence from the server is a failure.
     private func watch() {

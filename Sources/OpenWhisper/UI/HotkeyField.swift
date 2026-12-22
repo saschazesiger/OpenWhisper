@@ -37,14 +37,17 @@ struct HotkeyField: View {
     private func startRecording() {
         guard !isRecording else { return }
         isRecording = true
+        // Otherwise the present key would start a dictation here.
+        HotkeyMonitor.shared.pauseForRecording(true)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
             if event.type == .keyDown {
                 if event.keyCode == 53 { stopRecording(); return nil }   // Escape
                 let flags = CGEventFlags(rawValue: UInt64(event.modifierFlags.rawValue))
                     .intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
                 // A bare letter would be gone from the keyboard.
-                let isFunctionKey = event.modifierFlags.contains(.function)
-                guard !flags.isEmpty || isFunctionKey else { NSSound.beep(); return nil }
+                // Arrow keys carry the function flag too, so the list is spelled out.
+                let hasModifier = !flags.isDisjoint(with: [.maskCommand, .maskAlternate, .maskControl])
+                guard hasModifier || Self.functionKeys.contains(event.keyCode) else { NSSound.beep(); return nil }
                 preferences.hotkey = Hotkey(kind: .key, modifier: nil,
                                             keyCode: event.keyCode, flags: flags.rawValue)
                 stopRecording()
@@ -65,7 +68,14 @@ struct HotkeyField: View {
         }
     }
 
+    /// F1 to F20.
+    private static let functionKeys: Set<UInt16> = [
+        122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90,
+    ]
+
     private func stopRecording() {
+        guard isRecording else { return }
+        HotkeyMonitor.shared.pauseForRecording(false)
         isRecording = false
         alone = nil
         if let monitor { NSEvent.removeMonitor(monitor) }

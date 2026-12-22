@@ -91,13 +91,19 @@ final class Stage {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.level = .statusBar
+        // Above every window, but below the Dock: when it comes out of its
+        // hiding place, its icons are the ones to be clicked.
+        panel.level = level(1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.isMovable = false
         panel.animationBehavior = .none
         return panel
+    }
+
+    fileprivate static func level(_ offset: Int) -> NSWindow.Level {
+        NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 3 + offset)
     }
 
     func moveToCurrentScreen() {
@@ -154,18 +160,20 @@ final class Stage {
         guard case .failed(let failure) = Dictation.shared.phase else { return }
         Dictation.shared.dismiss()
         switch failure {
-        case .notSetUp: MainWindow.shared.startSetup()
+        case .notSetUp: MainWindow.shared.startSetup(at: .connection)
         case .microphoneNotAllowed, .microphoneAsked: Permissions.openMicrophoneSettings()
         case .noMicrophone, .microphoneFailed, .microphoneMuted: Permissions.openSoundSettings()
-        case .keyRefused, .relayMissing, .offline, .gemini, .server: MainWindow.shared.open(.connection)
+        case .keyRefused, .relayMissing, .offline, .gemini, .quota, .server, .noText: MainWindow.shared.open(.connection)
         case .nothingHeard, .tooShort: break
         }
     }
 
     private func hover(_ action: TouchZone.Action?) {
         let model = StageModel.shared
+        let wasInside = model.hovered != nil
         if model.hovered != action { model.hovered = action }
-        Dictation.shared.holdMessage(action != nil)
+        // Only a pointer that was really there can leave.
+        if action != nil || wasInside { Dictation.shared.holdMessage(action != nil) }
         sleeping?.cancel()
         if action != nil {
             if !model.isAwake { model.isAwake = true }
@@ -190,7 +198,7 @@ private final class TouchPanel: NSPanel {
         isOpaque = false
         backgroundColor = NSColor(white: 0, alpha: 0.004)
         hasShadow = false
-        level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        level = Stage.level(2)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         hidesOnDeactivate = false
         isReleasedWhenClosed = false

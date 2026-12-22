@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Menu bar app: no dock icon, no app switcher entry.
         NSApp.setActivationPolicy(.accessory)
         // Two copies would both hear the key and both insert the text.
-        guard !isAlreadyRunning() else { NSApp.terminate(nil); return }
+        guard isOnlyCopy() else { NSApp.terminate(nil); return }
         NSApp.mainMenu = Self.mainMenu()
         moveOutOfDiskImageIfNeeded()
 
@@ -32,26 +32,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let preferences = Preferences.shared
         if ProcessInfo.processInfo.environment["OPENWHISPER_SERVER"] != nil { return }
         if !preferences.setupDone {
-            MainWindow.shared.startSetup()
+            MainWindow.shared.startSetup(at: .welcome)
         } else if Permissions.control != .granted {
             MainWindow.shared.open(.home)
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        Dictation.shared.saveOpenTakes()
+        Inserter.giveBack()
         History.shared.flush()
         Log.flush()
     }
 
-    private func isAlreadyRunning() -> Bool {
-        guard let id = Bundle.main.bundleIdentifier else { return false }
-        let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
-            .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated
-                // The copy on the disk image is just handing over to this one.
-                && $0.bundleURL?.path.hasPrefix("/Volumes/") != true }
-        others.first?.activate(options: [])
-        return !others.isEmpty
+    /// The newest one stays. Whoever opens the app after an update means the
+    /// new version, not the old one that is still running.
+    private func isOnlyCopy() -> Bool {
+        guard let id = Bundle.main.bundleIdentifier else { return true }
+        let me = NSRunningApplication.current
+        func others() -> [NSRunningApplication] {
+            NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                .filter { $0.processIdentifier != me.processIdentifier && !$0.isTerminated }
+        }
+        func order(_ app: NSRunningApplication) -> (Date, pid_t) { (app.launchDate ?? .distantPast, app.processIdentifier) }
+        if others().contains(where: { order($0) > order(me) }) { return false }
+        others().forEach { $0.terminate() }
+        let deadline = Date().addingTimeInterval(3)
+        while !others().isEmpty, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        others().forEach { $0.forceTerminate() }
+        return true
     }
+
+    /// The disk image itself, or the hidden place from which macOS starts
+    /// apps that were just downloaded.
+    static func isTemporary(_ path: String) -> Bool { path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/") }
 
     /// Running from the mounted disk image works, but everything about it is
     /// temporary: permissions are granted to a path that disappears on eject,
@@ -59,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// itself once, at the only moment the user is thinking about installing.
     private func moveOutOfDiskImageIfNeeded() {
         let source = Bundle.main.bundleURL
-        guard source.path.hasPrefix("/Volumes/") else { return }
+        guard Self.isTemporary(source.path) else { return }
 
         let alert = NSAlert()
         alert.messageText = tr("Move OpenWhisper to your Applications folder?", "OpenWhisper in den Programme-Ordner bewegen?")
@@ -72,10 +86,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let destination = URL(fileURLWithPath: "/Applications/OpenWhisper.app")
         do {
+            // Copied first, exchanged then: a full disk must not cost the
+            // version that is already there.
+            let fresh = URL(fileURLWithPath: "/Applications/.OpenWhisper-\(ProcessInfo.processInfo.processIdentifier).app")
+            defer { try? FileManager.default.removeItem(at: fresh) }
+            try FileManager.default.copyItem(at: source, to: fresh)
             if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
+                _ = try FileManager.default.replaceItemAt(destination, withItemAt: fresh)
+            } else {
+                try FileManager.default.moveItem(at: fresh, to: destination)
             }
-            try FileManager.default.copyItem(at: source, to: destination)
         } catch {
             let failure = NSAlert()
             failure.messageText = tr("Could not move the app", "Die App liess sich nicht bewegen")
@@ -86,8 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // Hand over to the copy and step aside.
-        NSWorkspace.shared.openApplication(at: destination,
-                                           configuration: NSWorkspace.OpenConfiguration()) { _, _ in
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: destination, configuration: configuration) { _, _ in
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }
     }

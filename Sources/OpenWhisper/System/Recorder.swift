@@ -126,8 +126,11 @@ final class Recorder: NSObject, @unchecked Sendable, AVCaptureAudioDataOutputSam
             guard self.isRunning, self.run == run else { then(); return }
             if .now() >= end || (.now() >= start && self.meter.level < 0.22) {
                 self.flush()
-                self.close()
+                self.onAudio = nil
+                self.isRunning = false
+                // The text first. Closing the microphone can take a while.
                 then()
+                self.close()
             } else {
                 self.linger(run, until: end, atLeast: start, then: then)
             }
@@ -165,6 +168,7 @@ final class Recorder: NSObject, @unchecked Sendable, AVCaptureAudioDataOutputSam
             guard session.isRunning else { throw RecorderError.failed("the audio session did not start") }
         } catch {
             let report = onFailure
+            flush()
             close()
             report?(error as? RecorderError ?? .failed(error.localizedDescription))
         }
@@ -208,7 +212,7 @@ final class Recorder: NSObject, @unchecked Sendable, AVCaptureAudioDataOutputSam
 
         session = fresh
         self.device = device
-        Log.write("microphone: \(device.localizedName)")
+        Log.write("microphone: \(Self.isBuiltIn(device) ? "built in" : Self.isBluetooth(device) ? "Bluetooth" : "external")")
         return fresh
     }
 
@@ -253,7 +257,7 @@ final class Recorder: NSObject, @unchecked Sendable, AVCaptureAudioDataOutputSam
         let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
         queue.async {
             guard (note.object as? AVCaptureSession) === self.session else { return }
-            Log.write("audio session failed: \(error?.localizedDescription ?? "unknown")")
+            Log.write("audio session failed: \(error?.code ?? 0)")
             self.session?.stopRunning()
             self.session = nil
             self.device = nil

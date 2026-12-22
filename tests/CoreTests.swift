@@ -36,6 +36,7 @@ enum CoreTests {
         words()
         tidy()
         plausibility()
+        addressesAtHome()
         gestures()
         addresses()
         messages()
@@ -50,6 +51,11 @@ enum CoreTests {
     static func words() {
         section("Word identity")
         check(Words.split("  a  b\nc\n\n\nd ").map(\.breaks) == [0, 0, 1, 2], "line breaks are kept, at most one empty line")
+        let chinese = Words.split("我们明天见。 OK 好的")
+        check(chinese.map(\.text) == ["我", "们", "明", "天", "见。", "OK", "好", "的"], "Chinese is split into characters", "\(chinese)")
+        check(chinese.map(\.isGlued) == [false, true, true, true, true, false, false, true], "which stay together")
+        check(Tidy.preview("谢谢你") == "谢谢你" && Tidy.fillersRemoved("我们明天见。 OK 好的") == "我们明天见。 OK 好的", "and are put together again unchanged")
+        check(Words.key("große") == Words.key("grosse"), "ß and ss are the same")
         check(Words.split("").isEmpty && Words.split(" \n ").isEmpty, "empty text has no words")
 
         var tracker = WordTracker()
@@ -100,6 +106,12 @@ enum CoreTests {
         check(Tidy.preview("20 20") == "20 20", "numbers may repeat")
     }
 
+    static func addressesAtHome() {
+        section("At home or on the internet")
+        check(["fritz.box", "nas.fritz.box:4000", "192.168.1.20:4000"].allSatisfy { ServerAddress($0)?.isEncrypted == false }, "http at home")
+        check(["example.box", "litellm.example.com"].allSatisfy { ServerAddress($0)?.isEncrypted == true }, "https everywhere else")
+    }
+
     static func plausibility() {
         section("Trust in the cleaned text")
         let long = "ähm also kannst du bitte das Meeting mit Sandra auf Dienstag nein auf Mittwoch um vierzehn Uhr verschieben und ihr sagen dass das Budget steht"
@@ -119,6 +131,39 @@ enum CoreTests {
         check(Plausibility.doubt(heard: "ähm äh", cleaned: "") == nil, "clearing your throat is too")
         check(Plausibility.doubt(heard: "wir treffen uns am Montag ach nein quatsch am Dienstag", cleaned: "Wir treffen uns am Dienstag.") == nil,
               "a self-correction is not a loss")
+
+        // Numbers are said in one way and written in another.
+        for (heard, cleaned) in [
+            ("du erreichst mich am besten unter null sieben neun eins zwei drei vier fünf sechs sieben", "Du erreichst mich am besten unter 079 123 45 67."),
+            ("die Sitzung mit dem neuen Lieferanten findet statt am einundzwanzigsten zwölften zweitausendsechsundzwanzig um vierzehn Uhr dreissig",
+             "Die Sitzung mit dem neuen Lieferanten findet am 21.12.2026 um 14:30 Uhr statt."),
+            ("the invoice comes to twelve thousand five hundred and seventy two dollars and thirty cents", "The invoice comes to $12,572.30."),
+            ("wir treffen uns am Montag um zehn im Büro nein warte streich das am Dienstag um elf im Café", "Wir treffen uns am Dienstag um elf im Café."),
+            ("schick mir das bitte als Format nein als Layout bis morgen", "Schick mir das bitte als Layout bis morgen."),
+            ("ja nein also ja genau ich komme", "Ja, genau, ich komme."),
+            ("die Strasse ist heute wegen Bauarbeiten gesperrt also nimm bitte den Weg über die große Brücke", "Die Straße ist heute wegen Bauarbeiten gesperrt, nimm bitte den Weg über die grosse Brücke."),
+            ("erstens Milch zweitens Brot drittens Butter und viertens noch Waschmittel aus dem Angebot", "1. Milch\n2. Brot\n3. Butter\n4. Waschmittel aus dem Angebot"),
+        ] {
+            let doubt = Plausibility.doubt(heard: heard, cleaned: cleaned)
+            check(doubt == nil, "right: " + cleaned.prefix(52), "\(String(describing: doubt))")
+        }
+        let first = "der neue Lieferant aus Winterthur hat gestern angerufen und möchte die Verpackungen ab nächstem Monat in einer anderen Farbe liefern"
+        let second = "ausserdem hat Frau Keller gekündigt und die Rechnung über zwölftausend Franken ist noch offen bitte überweise das heute noch damit wir nicht gemahnt werden"
+        for (heard, cleaned, name) in [
+            (first + " " + second, first, "the second half is missing"),
+            (first + " " + second, second, "the first half is missing"),
+            (first + " " + second + " " + first.replacingOccurrences(of: "Winterthur", with: "Olten"), first + ". " + first, "the middle is missing"),
+            ("ruf bitte Sandra zurück", "Okay.", "another text altogether"),
+            ("bitte ruf mich morgen um acht an", "Bitte.", "one word of a short sentence"),
+            ("du erreichst mich am besten unter null sieben neun eins zwei drei vier", "Du erreichst mich am besten unter.", "the phone number is missing"),
+            ("nein lösch bitte die alte Datei auf dem Server", "Nein, die alte Datei auf dem Server.", "a command after a real no"),
+        ] {
+            check(Plausibility.doubt(heard: heard, cleaned: cleaned) != nil, "wrong: " + name)
+        }
+        check(["zweitausendsechsundzwanzig", "einundzwanzigsten", "dreissig", "siebzehn", "zwölften", "seventy", "14", "hundertfünfzig"].allSatisfy(Plausibility.isNumber),
+              "number words are recognised")
+        check(!["einladung", "unter", "achtung", "tennis", "zweifel", "forest", "elfenbein", "enten"].contains(where: Plausibility.isNumber), "and not confused with others",
+              "\(["einladung", "unter", "achtung", "tennis", "zweifel", "forest", "elfenbein", "enten"].filter(Plausibility.isNumber))")
     }
 
     static func gestures() {
@@ -300,7 +345,7 @@ enum CoreTests {
         // the one that fails: the check would use it up.
         if ["normal", "bad_key", "refuse_key", "not_installed"].contains(scenario) {
             let steps = Steps()
-            let result = await ConnectionCheck.run(address: address, key: key) { steps.add($0) }
+            let (result, _) = await ConnectionCheck.run(address: address, key: key) { steps.add($0) }
             switch (scenario, result) {
             case ("normal", .success(let time)):
                 check(steps.all == ConnectionStep.allCases, "the check passes all five stations (\(time) ms)", "\(steps.all)")
@@ -353,6 +398,12 @@ enum CoreTests {
             }
         } catch {
             print("        error: \(error)")
+            if scenario == "not_installed" || scenario == "bad_key" {
+                let reason = await ConnectionCheck.reason(server: server, key: key)
+                if scenario == "not_installed" { check(reason == .relayMissing, "the dictation can name the missing extension", "\(String(describing: reason))") }
+                else if case .keyRefused? = reason { check(true, "the dictation can name the key") }
+                else { check(false, "the dictation can name the key", "\(String(describing: reason))") }
+            }
             check(["refuse_key", "bad_key", "not_installed"].contains(scenario), "an error is right here")
             check(seen.fatal != nil || error is LiveError, "the reason is known")
         }

@@ -47,7 +47,7 @@ GEMINI_PATH = "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGen
 MAX_FRAME = 1024 * 1024  # 1 MiB, about 24 s of 16 kHz audio in one frame
 MAX_SESSION = 12 * 60  # seconds; dictations last up to 10 minutes
 SETUP_TIMEOUT = 15  # seconds the client has to send its first frame
-CONNECT_TIMEOUT = 10  # seconds to reach Google
+CONNECT_TIMEOUT = 5  # seconds to reach Google; the app itself gives up after 8
 
 # System certificates (or SSL_CERT_FILE) plus the bundle LiteLLM's HTTP client uses.
 TLS = ssl.create_default_context()
@@ -100,8 +100,32 @@ async def http_auth(request: Request) -> None:
 
 async def live_auth(websocket: WebSocket) -> None:
     """The same check for the WebSocket. LiteLLM takes the model from ?model= and
-    refuses the handshake with HTTP 403 if the key is bad or may not use the model."""
-    await release_budget(await user_api_key_auth_websocket(websocket))
+    refuses the handshake with HTTP 403 if the key is bad or may not use the model.
+
+    It does the same when its database is down. The app would then blame the key and
+    give up, so that case is answered with 503, which means: try again."""
+    refusal: list = []
+    close = websocket.close
+
+    async def remember(*args, **kwargs) -> None:
+        refusal[:] = [args, kwargs]
+
+    websocket.close = remember  # type: ignore[method-assign]
+    try:
+        user = await user_api_key_auth_websocket(websocket)
+    except Exception as error:
+        websocket.close = close  # type: ignore[method-assign]
+        cause = error.__context__ or error
+        code = str(getattr(cause, "code", None) or getattr(cause, "status_code", None) or "")
+        if code.startswith("5"):
+            with contextlib.suppress(Exception):  # a server without this ASGI extension
+                await websocket.send_denial_response(JSONResponse({"error": {"code": "unavailable"}}, status_code=503))
+                refusal.clear()
+        if refusal:
+            await close(*refusal[0], **refusal[1])
+        raise
+    websocket.close = close  # type: ignore[method-assign]
+    await release_budget(user)
 
 
 # --- routes ------------------------------------------------------------------
@@ -203,6 +227,8 @@ async def relay(websocket: WebSocket, setup: str | bytes) -> None:
     except InvalidStatus as error:
         status = error.response.status_code
         code, close_code = ("gemini_refused", 1008) if 400 <= status < 500 else ("gemini_unreachable", 1011)
+        if status == 429:
+            code, close_code = "gemini_quota", 1011
         raise RelayError(code, f"Google answered HTTP {status}.", close_code) from None
     except (OSError, asyncio.TimeoutError, WebSocketException) as error:
         raise RelayError("gemini_unreachable", f"No connection to Google ({type(error).__name__}).", 1011) from None
@@ -249,6 +275,8 @@ async def google_closed(websocket: WebSocket, code: int | None, reason: str, key
         raise RelayError("gemini_unreachable", "The connection to Google was lost.", 1011)
     # 1007 and 1008 mean Google rejected the request or the key; the rest are its own faults.
     name = "gemini_refused" if code in (1003, 1007, 1008) else "gemini_unreachable"
+    if "quota" in reason.lower() or "resource_exhausted" in reason.lower():
+        name = "gemini_quota"
     raise RelayError(name, reason or f"Google closed the session with code {code}.", code, reason)
 
 
