@@ -4,7 +4,7 @@ app = defines["app"]  # noqa: F821, dmgbuild provides it
 format = "UDZO"
 files = [app]
 symlinks = {"Applications": "/Applications"}
-hide_extensions = ["OpenWhisper.app"]
+# Not hide_extensions: that marks the app itself and breaks its signature.
 badge_icon = None
 
 background = "packaging/background.png"  # and its @2x twin

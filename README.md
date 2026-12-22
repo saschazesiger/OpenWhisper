@@ -55,8 +55,9 @@ Or paste this into Terminal. It installs and starts the app without that warning
 curl -fsSL https://raw.githubusercontent.com/saschazesiger/OpenWhisper/main/install.sh | bash
 ```
 
-From there the app leads you through the rest. macOS asks for two permissions: the microphone, and Accessibility, which lets the app see your key
-in other apps and insert the text there. After an update, switch Accessibility on again.
+From there the app leads you through the rest. macOS asks for two permissions: the microphone, and
+Accessibility, which lets the app see your key in other apps and insert the text there. After an update,
+switch Accessibility on again.
 
 <details><summary>Build it yourself</summary>
 
