@@ -45,3 +45,22 @@ struct SpokenLanguage: Identifiable, Hashable {
         return old[name].map(find)
     }
 }
+
+/// Names and terms Gemini should spell correctly, as they are typed in the
+/// settings: one line, separated by commas.
+enum Vocabulary {
+    static let maximum = 1_000
+
+    static func parse(_ text: String) -> [String] {
+        var words: [String] = []
+        var known: Set<String> = []
+        for part in text.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isNewline }) {
+            let word = part.trimmingCharacters(in: .whitespaces)
+            guard !word.isEmpty, word.count <= 80, words.count < maximum, known.insert(word.lowercased()).inserted else { continue }
+            words.append(word)
+        }
+        return words
+    }
+
+    static func text(_ words: [String]) -> String { words.joined(separator: ", ") }
+}

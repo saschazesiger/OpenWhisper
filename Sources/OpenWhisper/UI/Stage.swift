@@ -6,8 +6,8 @@ import SwiftUI
 // Two windows, with one job each. The stage is large, transparent and only
 // for the eyes: every click passes through it, whatever is animated there.
 // The touch panel is invisible and lies exactly over the parts that can be
-// clicked. So the drawing may be as generous as it likes, with shadows and
-// light, without ever stealing a click from the app below.
+// clicked. So the card may be as large as it likes without ever stealing a
+// click from the app below.
 
 /// A part of the bar that can be clicked.
 struct TouchZone: Equatable {
@@ -24,12 +24,13 @@ private struct ZonesKey: PreferenceKey {
 }
 
 extension View {
-    func touch(_ action: TouchZone.Action, _ label: String, grow: CGFloat = 0) -> some View {
+    /// Marks a part that can be clicked. Nil: not at the moment.
+    func touch(_ action: TouchZone.Action?, _ label: String, grow: CGFloat = 0) -> some View {
         background(GeometryReader { box in
-            Color.clear.preference(key: ZonesKey.self, value: [
-                TouchZone(action: action, label: label,
-                          frame: box.frame(in: .named("stage")).insetBy(dx: -grow, dy: -grow)),
-            ])
+            Color.clear.preference(key: ZonesKey.self, value: action.map { action in
+                let frame = box.frame(in: .named("stage")).insetBy(dx: -grow, dy: -grow)
+                return [TouchZone(action: action, label: label, frame: frame)]
+            } ?? [])
         })
     }
 }
@@ -160,10 +161,11 @@ final class Stage {
         guard case .failed(let failure) = Dictation.shared.phase else { return }
         Dictation.shared.dismiss()
         switch failure {
-        case .notSetUp: MainWindow.shared.startSetup(at: .connection)
+        case .notSetUp: MainWindow.shared.connect()
         case .microphoneNotAllowed, .microphoneAsked: Permissions.openMicrophoneSettings()
         case .noMicrophone, .microphoneFailed, .microphoneMuted: Permissions.openSoundSettings()
-        case .keyRefused, .relayMissing, .offline, .gemini, .googleAway, .quota, .server, .noText: MainWindow.shared.open(.connection)
+        case .keyRefused, .relayMissing, .offline, .gemini, .googleAway, .quota, .server: MainWindow.shared.connect(checking: true)
+        case .noText: MainWindow.shared.open(.settings)
         case .nothingHeard, .tooShort: break
         }
     }
@@ -300,22 +302,24 @@ struct StageView: View {
         VStack(spacing: 11) {
             Spacer(minLength: 0)
             if showsCard {
-                LiveCard(phase: dictation.phase, link: dictation.link, startedAt: dictation.startedAt)
-                    .transition(isCalm ? .opacity : .asymmetric(
-                        insertion: .blurIn(scale: 0.72, offset: 34, blur: 10, anchor: .bottom),
-                        removal: .blurIn(scale: 0.42, offset: 46, blur: 12, anchor: .bottom)))
+                LiveCard(phase: dictation.phase, link: dictation.link, secondsLeft: dictation.secondsLeft)
+                    .transition(cardTransition)
             }
             Bar()
         }
         .padding(.bottom, 9)
         .frame(width: Stage.size.width, height: Stage.size.height, alignment: .bottom)
-        .animation(isCalm ? Motion.still : Motion.morph, value: showsCard)
+        .animation(isCalm ? Motion.fade : Motion.glide, value: showsCard)
         .coordinateSpace(name: "stage")
         .environment(\.isCalm, isCalm)
         .environment(\.colorScheme, .dark)
         .onPreferenceChange(ZonesKey.self) { zones in
             MainActor.assumeIsolated { onZones(zones) }
         }
+    }
+
+    private var cardTransition: AnyTransition {
+        isCalm ? AnyTransition.opacity : AnyTransition.opacity.combined(with: AnyTransition.offset(y: 8))
     }
 
     private var showsCard: Bool {

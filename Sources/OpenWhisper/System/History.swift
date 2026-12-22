@@ -53,8 +53,6 @@ final class History: ObservableObject {
     /// Writing happens in the background, one file after the other.
     private let disk = DispatchQueue(label: "openwhisper.history", qos: .utility)
 
-    var fileURL: URL { url }
-
     private init() {
         if Demo.isOn {
             entries = Demo.entries
@@ -64,24 +62,8 @@ final class History: ObservableObject {
         }
     }
 
-    // ------------------------------------------------------------ numbers
-
-    var totalWords: Int { entries.reduce(0) { $0 + $1.words } }
-
-    /// Words per minute of speech, over the most recent dictations.
-    var pace: Int? {
-        let recent = entries.prefix(50).filter { $0.duration > 3 }
-        let seconds = recent.reduce(0) { $0 + $1.duration }
-        guard seconds > 30 else { return nil }
-        return Int((Double(recent.reduce(0) { $0 + $1.words }) / seconds * 60).rounded())
-    }
-
-    /// Minutes saved against typing 40 words a minute, the usual average.
-    var minutesSaved: Int {
-        let typing = Double(totalWords) / 40
-        let speaking = entries.reduce(0) { $0 + $1.duration } / 60
-        return max(0, Int(typing - speaking))
-    }
+    /// Other entries for the screenshots.
+    func pose(_ entries: [Entry]) { if Demo.isOn { self.entries = entries } }
 
     // ------------------------------------------------------------ editing
 
@@ -113,13 +95,6 @@ final class History: ObservableObject {
         return entries.filter {
             $0.text.localizedCaseInsensitiveContains(query) || $0.app?.localizedCaseInsensitiveContains(query) == true
         }
-    }
-
-    func asText() -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return entries.map { "\(formatter.string(from: $0.date))\n\($0.text)\n" }.joined(separator: "\n")
     }
 
     // ------------------------------------------------------------ unsent

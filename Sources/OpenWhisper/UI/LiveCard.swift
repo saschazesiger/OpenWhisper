@@ -2,137 +2,64 @@ import AppKit
 import SwiftUI
 
 // The card above the bar. It shows what is being said while it is being
-// said, and then how the clean-up settles into the final text.
+// said, and nothing else unless something is wrong.
 
 struct LiveCard: View {
     var phase: Dictation.Phase
     var link: Utterance.Link
-    var startedAt: Date
+    var secondsLeft: Int?
 
-    @EnvironmentObject var preferences: Preferences
-    @EnvironmentObject var stage: StageModel
     @Environment(\.isCalm) private var isCalm
 
     static let width: CGFloat = 480
-    private let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            header
+        VStack(alignment: .leading, spacing: 8) {
             if case .failed(let failure) = phase {
-                failureBody(FailureText(failure)).transition(.blurIn(scale: 0.96))
+                message(FailureText(failure)).transition(.opacity)
             } else {
-                LiveWords(live: Dictation.shared.live, isFinishing: phase == .finishing)
-                    .transition(.blurIn(scale: 0.96))
-            }
-        }
-        .padding(.horizontal, 21)
-        .padding(.top, 15)
-        .padding(.bottom, 18)
-        .frame(width: Self.width, alignment: .leading)
-        .background {
-            ZStack {
-                GlassBackground(shape: shape)
-                    .shadow(color: .black.opacity(0.30), radius: 24, y: 10)
-                if isAlive, !isCalm {
-                    Aurora(fixedLevel: stage.fixedLevel).clipShape(shape).transition(.opacity)
-                    LightRing(radius: 24, width: 1.1, speed: 0.16, fixedLevel: stage.fixedLevel.map { $0 * 0.7 })
+                LiveWords(live: Dictation.shared.live, isFinishing: phase == .finishing).transition(.opacity)
+                if let remark {
+                    Text(remark)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .monospacedDigit()
                         .transition(.opacity)
                 }
             }
         }
-        .animation(isCalm ? Motion.still : Motion.morph, value: phase)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .frame(width: Self.width, alignment: .leading)
+        .background {
+            Surface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .shadow(color: .black.opacity(0.28), radius: 16, y: 6)
+        }
+        .animation(isCalm ? Motion.fade : Motion.glide, value: phase)
+        .animation(isCalm ? Motion.fade : Motion.glide, value: remark)
         .accessibilityElement(children: .contain)
     }
 
-    private var isAlive: Bool { phase.isBusy }
-
-    // ------------------------------------------------------------ header
-
-    private var header: some View {
-        HStack(spacing: 7) {
-            StateDot(color: tone.color, pulses: phase.isListening && !isCalm)
-            Text(tone.text)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(tone.color.opacity(0.95))
-                .contentTransition(.opacity)
-                .id(tone.text)
-                .transition(.opacity)
-            Spacer(minLength: 8)
-            if phase.isListening {
-                if case .listening(true) = phase {
-                    Text(tr("hands-free", "freihändig")).foregroundStyle(.white.opacity(0.45))
-                }
-                Clock(startedAt: startedAt)
-            }
-        }
-        .font(.system(size: 11.5, weight: .medium))
-        .frame(height: 15)
-        .animation(Motion.soft, value: tone.text)
+    /// The only two things worth knowing while speaking.
+    private var remark: String? {
+        guard phase.isListening else { return nil }
+        if let secondsLeft { return tr("\(secondsLeft) s left", "Noch \(secondsLeft) s") }
+        if link == .interrupted { return tr("No connection. Recording continues.", "Keine Verbindung. Die Aufnahme läuft weiter.") }
+        return nil
     }
 
-    private var tone: (text: String, color: Color) {
-        switch phase {
-        case .idle, .listening:
-            switch link {
-            case .connecting: return (tr("Recording", "Nimmt auf"), Theme.lavender)
-            case .live: return (tr("Live", "Live"), Theme.lavender)
-            case .interrupted:
-                return (tr("Connection lost, still recording", "Verbindung weg, Aufnahme läuft weiter"), Theme.amber)
-            }
-        case .finishing:
-            return (preferences.verbatim ? tr("One moment", "Einen Moment") : tr("Polishing", "Feinschliff"), Theme.sky)
-        case .done(let receipt):
-            guard receipt.result == .inserted else { return (tr("On the clipboard", "In der Zwischenablage"), Theme.mint) }
-            return (receipt.app.map { tr("Inserted in \($0)", "Eingefügt in \($0)") } ?? tr("Inserted", "Eingefügt"), Theme.mint)
-        case .failed(let failure):
-            return (FailureText(failure).title, failure.canRetry ? Theme.coral : Theme.amber)
+    private func message(_ text: FailureText) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(text.title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+            Text(text.detail)
+                .font(.system(size: 14))
+                .lineSpacing(2)
+                .foregroundStyle(.white.opacity(0.72))
+                .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private func failureBody(_ text: FailureText) -> some View {
-        Text(text.detail)
-            .font(.system(size: 14.5))
-            .lineSpacing(3)
-            .foregroundStyle(.white.opacity(0.88))
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct StateDot: View {
-    var color: Color
-    var pulses: Bool
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !pulses)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            let wave = pulses ? (time * 0.8).truncatingRemainder(dividingBy: 1) : 0
-            Circle().fill(color)
-                .frame(width: 6, height: 6)
-                .background {
-                    Circle().stroke(color.opacity((1 - wave) * 0.7), lineWidth: 1.2)
-                        .frame(width: 6 + 11 * wave, height: 6 + 11 * wave)
-                        .opacity(pulses ? 1 : 0)
-                }
-        }
-        .frame(width: 8, height: 8)
-    }
-}
-
-/// Counts up, and in the last half minute down.
-private struct Clock: View {
-    var startedAt: Date
-
-    var body: some View {
-        TimelineView(.periodic(from: startedAt, by: 1)) { timeline in
-            let seconds = max(0, timeline.date.timeIntervalSince(startedAt))
-            let left = GeminiLive.longestTake - seconds
-            Text(left < 31 ? tr("\(Int(max(0, left))) s left", "noch \(Int(max(0, left))) s")
-                           : String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60))
-                .monospacedDigit()
-                .foregroundStyle(left < 31 ? Theme.amber : .white.opacity(0.5))
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -144,7 +71,7 @@ private struct LiveWords: View {
     @Environment(\.isCalm) private var isCalm
 
     private static let metrics = CardLayout.Metrics(
-        width: Double(LiveCard.width - 42), lineHeight: 25, space: WordRuler.space, paragraph: 9)
+        width: Double(LiveCard.width - 40), lineHeight: 25, space: WordRuler.space, paragraph: 9)
     private static let most = Double(5 * 25)
 
     var body: some View {
@@ -153,74 +80,42 @@ private struct LiveWords: View {
         let scroll = layout.scroll(visible: visible)
         ZStack(alignment: .topLeading) {
             if live.words.isEmpty {
-                Text(isFinishing ? tr("One moment …", "Einen Moment …") : tr("Go ahead, I'm listening", "Sprich einfach los"))
+                Text(isFinishing ? tr("One moment …", "Einen Moment …") : tr("Go ahead", "Sprich einfach los"))
                     .font(WordRuler.font)
-                    .foregroundStyle(.white.opacity(0.42))
+                    .foregroundStyle(.white.opacity(0.45))
                     .frame(height: 25)
                     .transition(.opacity)
             }
             ZStack(alignment: .topLeading) {
                 ForEach(layout.shown(visible: visible, lineHeight: Self.metrics.lineHeight)) { item in
-                    WordView(item: item, isFresh: !live.isFinal && item.age < 3, isPolished: live.polished.contains(item.id))
-                        .transition(isCalm ? .opacity : .asymmetric(
-                            insertion: .blurIn(scale: 0.86, offset: 7, blur: 5, anchor: .bottomLeading),
-                            removal: .blurIn(scale: 0.7, offset: -5, blur: 7)))
+                    WordView(item: item, isFresh: !live.isFinal && item.age < 3)
+                        // A line that has left at the top is gone, not cut.
+                        .opacity(item.y + 1 < scroll ? 0 : 1)
+                        .transition(.opacity)
                         .offset(x: item.x, y: item.y)
                 }
             }
             .offset(y: -scroll)
         }
         .frame(width: Self.metrics.width, height: visible, alignment: .topLeading)
-        .overlay {
-            // Sweeps over the letters only, not over the space between them.
-            if isFinishing, !isCalm {
-                Shine().blendMode(.sourceAtop).transition(.opacity)
-            }
-        }
-        .compositingGroup()
-        .mask(fade(isScrolled: scroll > 0))
-        .animation(isCalm ? Motion.still : Motion.word, value: layout)
-        .animation(Motion.soft, value: isFinishing)
+        .animation(isCalm ? Motion.fade : Motion.glide, value: layout)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(live.words.map(\.text).joined(separator: " "))
-    }
-
-    /// Text that has scrolled up fades instead of being cut.
-    private func fade(isScrolled: Bool) -> some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [.white.opacity(isScrolled ? 0 : 1), .white], startPoint: .top, endPoint: .bottom)
-                .frame(height: 24)
-            Rectangle().fill(.white)
-        }
-        // Room for the blur of words that are just appearing.
-        .padding(.horizontal, -12)
-        .padding(.bottom, -8)
-        .padding(.top, isScrolled ? 0 : -8)
     }
 }
 
 private struct WordView: View {
     var item: CardLayout.Item
     var isFresh: Bool
-    var isPolished: Bool
-    @State private var glow = false
 
     var body: some View {
         Text(item.text)
             .font(WordRuler.font)
             .lineLimit(1)
             .truncationMode(.middle)
-            .foregroundStyle(glow ? Theme.lavender : .white.opacity(isFresh ? 0.62 : 0.96))
-            .shadow(color: Theme.violet.opacity(glow ? 0.9 : 0), radius: 7)
+            .foregroundStyle(.white.opacity(isFresh ? 0.65 : 0.96))
             .frame(width: ceil(item.width), height: 25, alignment: .leading)
-            .animation(.easeOut(duration: 0.45), value: isFresh)
-            .onAppear { if isPolished { light() } }
-            .onChange(of: isPolished) { if $0 { light() } }
-    }
-
-    private func light() {
-        glow = true
-        withAnimation(.easeOut(duration: 0.8).delay(0.25)) { glow = false }
+            .animation(Motion.fade, value: isFresh)
     }
 }
 

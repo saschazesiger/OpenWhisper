@@ -1,7 +1,7 @@
 import AppKit
 import AVFoundation
 
-/// The permissions and the key, as the window shows them.
+/// The permissions, as the window shows them.
 ///
 /// macOS does not say when a permission is granted, so there is no way
 /// around looking. Only while the window is open, though. A closed window
@@ -12,7 +12,6 @@ final class SystemStatus: ObservableObject {
 
     @Published private(set) var control = Permissions.Control.missing
     @Published private(set) var microphone = AVAuthorizationStatus.notDetermined
-    @Published private(set) var keyWorks = false
 
     private var timer: Timer?
 
@@ -33,6 +32,13 @@ final class SystemStatus: ObservableObject {
         self.timer = timer
     }
 
+    /// A moment for the screenshots.
+    func pose(control: Permissions.Control, microphone: AVAuthorizationStatus) {
+        guard Demo.isOn else { return }
+        self.control = control
+        self.microphone = microphone
+    }
+
     func refresh() {
         // Only real changes are published. A redraw every second would get
         // in the way of typing.
@@ -41,7 +47,5 @@ final class SystemStatus: ObservableObject {
         let microphone = Permissions.microphone
         if microphone != self.microphone { self.microphone = microphone; Log.write("microphone -> \(microphone.rawValue)") }
         if !Demo.isOn, timer != nil { HotkeyMonitor.shared.look() }
-        let works = HotkeyMonitor.shared.isRunning
-        if works != keyWorks { keyWorks = works }
     }
 }

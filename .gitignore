@@ -9,3 +9,7 @@ dist/
 .vscode/
 .idea/
 *.swp
+
+# .NET
+windows/**/bin/
+windows/**/obj/

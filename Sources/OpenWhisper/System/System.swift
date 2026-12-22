@@ -73,8 +73,6 @@ enum Permissions {
         open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
     }
 
-    static func showAppInFinder() { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
-
     // ---- Microphone
 
     static var microphone: AVAuthorizationStatus {
@@ -87,7 +85,7 @@ enum Permissions {
         open("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
     }
 
-    // ---- Keyboard (for the Fn key setting)
+    // ---- Other places in the system settings
 
     static func openLocalNetworkSettings() {
         open("x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")
@@ -122,7 +120,7 @@ enum Sounds {
 
     static func prepare() { queue.async { ["Tink", "Pop", "Basso"].forEach { _ = player($0) } } }
 
-    private static func player(_ name: String) -> AVAudioPlayer? {
+    nonisolated private static func player(_ name: String) -> AVAudioPlayer? {
         if let known = players[name] { return known }
         let player = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: "/System/Library/Sounds/\(name).aiff"))
         players[name] = player
@@ -150,6 +148,8 @@ enum LaunchAtLogin {
     /// Returns the error text if macOS refused, nil on success.
     @discardableResult
     static func set(_ enabled: Bool) -> String? {
+        // Started from the disk image: the entry would soon point at nothing.
+        guard !Preferences.isTrial, !(enabled && Place.isTemporary) else { return nil }
         do {
             if enabled {
                 if SMAppService.mainApp.status != .enabled { try SMAppService.mainApp.register() }
@@ -161,4 +161,26 @@ enum LaunchAtLogin {
             return error.localizedDescription
         }
     }
+}
+
+// ---------------------------------------------------------------- Place
+
+enum Place {
+    /// The disk image itself, or the hidden place from which macOS starts
+    /// apps that were just downloaded.
+    static let isTemporary: Bool = {
+        let path = Bundle.main.bundlePath
+        return path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/")
+    }()
+}
+
+// ---------------------------------------------------------------- VoiceOver
+
+/// Says something that is only to be seen otherwise.
+@MainActor
+func announce(_ text: String) {
+    guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+    NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+        .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+    ])
 }

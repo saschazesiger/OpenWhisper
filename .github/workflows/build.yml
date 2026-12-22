@@ -5,16 +5,25 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      only:
+        description: Which half to run
+        type: choice
+        options: [all, windows, mac]
+        default: all
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  # Both halves started by hand do not stop each other.
+  group: build-${{ github.ref }}-${{ inputs.only || 'all' }}
   cancel-in-progress: true
 
+# `inputs.only` is empty unless the build was started by hand.
 jobs:
   app:
+    if: inputs.only != 'windows'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -36,7 +45,6 @@ jobs:
           APP="$RUNNER_TEMP/apps/OpenWhisper.app"
           test -x "$APP/Contents/MacOS/OpenWhisper"
           test -f "$APP/Contents/Resources/AppIcon.icns"
-          test -s "$APP/Contents/Resources/server/openwhisper_live.py"
           lipo "$APP/Contents/MacOS/OpenWhisper" -verify_arch arm64 x86_64
           codesign --verify --strict --verbose=1 "$APP"
           plutil -lint "$APP/Contents/Info.plist" "$APP/Contents/Resources/de.lproj/InfoPlist.strings"
@@ -63,6 +71,7 @@ jobs:
 
   # The download, installed the way people do it.
   package:
+    if: inputs.only != 'windows'
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -84,6 +93,7 @@ jobs:
   # The app's own network code against a real LiteLLM, with every fault the
   # stand-in for Gemini can play.
   network:
+    if: inputs.only != 'windows'
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -97,6 +107,7 @@ jobs:
       - run: ./tests/network.sh
 
   relay:
+    if: inputs.only != 'windows' && inputs.only != 'mac'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # LiteLLM keeps its keys in a database. Without one, nobody would notice if
@@ -128,6 +139,7 @@ jobs:
 
   # The finished app, a virtual microphone, and a sentence that has to arrive.
   dictation:
+    if: inputs.only != 'windows'
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -152,4 +164,158 @@ jobs:
         with:
           name: e2e
           path: ${{ runner.temp }}/e2e
+          if-no-files-found: ignore
+
+  windows-app:
+    if: inputs.only != 'mac'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      # Before the checkout: the files as they are, also for bash.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Tests
+        run: dotnet run --project windows/Tests/CoreTests/CoreTests.csproj -c Release -f net48
+
+      - name: Build the exe
+        run: ./windows/build.ps1 -Output "$env:RUNNER_TEMP/exe"
+
+      - name: Check the exe
+        run: |
+          $files = @(Get-ChildItem "$env:RUNNER_TEMP/exe" -Recurse -File)
+          $files | Format-Table Name, Length
+          if ($files.Count -ne 1 -or $files[0].Name -ne 'OpenWhisper.exe') { throw 'One file is meant to be enough.' }
+          $about = $files[0].VersionInfo
+          $about | Format-List ProductName, FileDescription, CompanyName, FileVersion, ProductVersion, LegalCopyright
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($about.FileVersion -ne "$version.0" -or $about.ProductVersion -ne $version) { throw "It should be version $version." }
+          if ($about.ProductName -ne 'OpenWhisper' -or -not $about.FileDescription -or -not $about.CompanyName) { throw 'The description is incomplete.' }
+          if ($files[0].Length -gt 5MB) { throw 'It should stay small.' }
+
+      - name: Draw every view
+        run: |
+          dotnet build windows/Tests/Shots/Shots.csproj -c Release -o "$env:RUNNER_TEMP/shots-tool" -v quiet
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($language in 'de', 'en') {
+              $env:OPENWHISPER_LANG = $language
+              $env:OPENWHISPER_DEMO = '1'
+              $env:OPENWHISPER_MOTION = '1'
+              New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/shots/$language" | Out-Null
+              & "$env:RUNNER_TEMP/shots-tool/Shots.exe" "$env:RUNNER_TEMP/shots/$language" | Write-Host
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          if (-not (Get-ChildItem "$env:RUNNER_TEMP/shots" -Recurse -Filter *.png)) { throw 'There is not a single picture.' }
+
+      # A keyboard hook, a microphone and the clipboard in one small exe: that
+      # is what a virus scanner looks for. Better to hear it here first.
+      - name: Microsoft Defender
+        run: ./tests/windows/defender.ps1 -File "$env:RUNNER_TEMP/exe/OpenWhisper.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: ${{ runner.temp }}/exe
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-shots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+  # The download, installed the way people do it.
+  windows-install:
+    if: inputs.only != 'mac'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: |
+          ./windows/build.ps1 -Output "$env:RUNNER_TEMP/exe"
+          ./windows/build.ps1 -Output "$env:RUNNER_TEMP/newer" -Version 99.0.0
+      - run: ./tests/windows/install.ps1 -App "$env:RUNNER_TEMP/exe/OpenWhisper.exe" -Newer "$env:RUNNER_TEMP/newer/OpenWhisper.exe" -Out "$env:RUNNER_TEMP/install"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-install
+          path: |
+            ${{ runner.temp }}/install
+            ~/AppData/Local/OpenWhisper/OpenWhisper.log
+          if-no-files-found: ignore
+
+  # The same scenarios as on the Mac, with the network code of the exe.
+  windows-network:
+    if: inputs.only != 'mac'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: litellm/requirements-test.txt
+      - run: pip install -q -r litellm/requirements-test.txt
+      - run: dotnet build windows/Tests/CoreTests/CoreTests.csproj -c Release -f net48 -o "$env:RUNNER_TEMP/coretests"
+      - shell: bash
+        env:
+          PYTHON: python
+          # Without it Python writes in the code page of the machine.
+          PYTHONUTF8: "1"
+        run: CORETESTS="$(cygpath -u "$RUNNER_TEMP")/coretests/CoreTests.exe" ./tests/network.sh
+
+  # The finished exe, a virtual microphone, and a sentence that has to arrive.
+  windows-dictation:
+    if: inputs.only != 'mac'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [direct, litellm]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: litellm/requirements-test.txt
+      - name: Keep the driver
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/driver
+          key: vbcable-1
+      - name: Virtual microphone
+        run: ./tests/windows/microphone.ps1 -Folder "$env:RUNNER_TEMP/driver"
+      # The stand-in for Gemini needs only the WebSocket library, in the
+      # version LiteLLM brings along.
+      - run: pip install -q ${{ matrix.way == 'litellm' && '-r litellm/requirements-test.txt' || '"websockets>=15.0.1,<16"' }}
+      - run: ./windows/build.ps1 -Output "$env:RUNNER_TEMP/exe"
+      - run: ./tests/windows/e2e.ps1 -App "$env:RUNNER_TEMP/exe/OpenWhisper.exe" -Out "$env:RUNNER_TEMP/e2e" -Way ${{ matrix.way }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-e2e-${{ matrix.way }}
+          path: |
+            ${{ runner.temp }}/e2e
+            !${{ runner.temp }}/e2e/*.wav
           if-no-files-found: ignore

@@ -59,7 +59,7 @@ LiteLLM listens on `127.0.0.1:4000` only; put a reverse proxy with HTTPS in fron
 
 ## A key for the app
 
-Do not put the master key on your Mac. Create a key that can dictate and nothing else:
+Do not put the master key on your computer. Create a key that can dictate and nothing else:
 
 ```sh
 curl https://litellm.example.com/key/generate \

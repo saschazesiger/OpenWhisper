@@ -1,8 +1,8 @@
 import SwiftUI
 
-// The bar at the bottom of the screen. One shape that never disappears, only
-// changes: a thin line at rest, a hint under the pointer, the voice while
-// speaking, a tick at the end.
+// The bar at the bottom of the screen. One shape that only changes: a thin
+// line at rest, a hint under the pointer, the voice while speaking, a tick at
+// the end.
 
 struct Bar: View {
     @EnvironmentObject var dictation: Dictation
@@ -13,6 +13,8 @@ struct Bar: View {
     /// What the bar looks like. Phases that look the same are the same here.
     private enum Look: Equatable {
         case hidden, line, hint, voice, handsFree, thinking, tick, copied, message(String), actions(Dictation.Failure)
+
+        var isAtRest: Bool { self == .line || self == .hint }
     }
 
     private var look: Look {
@@ -37,22 +39,12 @@ struct Bar: View {
         .frame(minWidth: minWidth(look))
         .padding(.horizontal, padding(look))
         .background {
-            ZStack {
-                GlassBackground(shape: Capsule(style: .continuous), tint: look == .line ? 0.62 : 0.84)
-                    .shadow(color: .black.opacity(look == .line ? 0.22 : 0.38), radius: look == .line ? 4 : 14, y: look == .line ? 1 : 6)
-                if look == .voice || look == .handsFree {
-                    if isCalm {
-                        Capsule().strokeBorder(Theme.voice, lineWidth: 1.4)
-                    } else {
-                        LightRing(radius: 30, fixedLevel: stage.fixedLevel).transition(.opacity)
-                    }
-                }
-            }
+            Surface(shape: Capsule(style: .continuous), edge: look == .line ? 0.24 : 0.1)
+                .shadow(color: .black.opacity(look == .line ? 0.15 : 0.28), radius: look == .line ? 3 : 12, y: look == .line ? 1 : 4)
         }
-        .modifier(BarTouch(look: touchKind(look)))
-        .scaleEffect(look == .hidden ? 0.4 : 1, anchor: .bottom)
+        .touch(touchAction(look), look.isAtRest ? tr("Start dictation", "Diktat beginnen") : "", grow: look == .line ? 8 : look == .hint ? 6 : 0)
         .opacity(look == .hidden ? 0 : (look == .line && preferences.hotkeyPaused ? 0.45 : 1))
-        .animation(isCalm ? Motion.still : Motion.morph, value: look)
+        .animation(isCalm ? Motion.fade : Motion.glide, value: look)
     }
 
     // ------------------------------------------------------------ content
@@ -63,42 +55,40 @@ struct Bar: View {
         case .hidden, .line:
             Color.clear.frame(width: 1, height: 1)
         case .hint:
-            hint.transition(.blurIn(scale: 0.7))
+            hint.transition(.opacity)
         case .voice, .handsFree, .thinking:
             // One view for all three, so the bars flow from one into the next.
             HStack(spacing: 13) {
                 if look == .handsFree {
                     RoundButton(symbol: "xmark", isHot: stage.hovered == .cancel)
                         .touch(.cancel, tr("Discard dictation", "Diktat verwerfen"), grow: 5)
-                        .transition(.blurIn(scale: 0.3))
+                        .transition(.opacity)
                 }
-                WaveBars(source: look == .thinking ? .thinking : stage.fixedLevel.map { .level($0) } ?? .voice)
-                    .scaleEffect(x: look == .thinking ? 0.62 : 1, y: 1)
-                    .frame(width: look == .thinking ? 58 : nil)
+                WaveBars(source: source(look))
                 if look == .handsFree {
                     RoundButton(symbol: "checkmark", isHot: stage.hovered == .stop, isMain: true)
                         .touch(.stop, tr("Finish and insert", "Fertig, einfügen"), grow: 5)
-                        .transition(.blurIn(scale: 0.3))
+                        .transition(.opacity)
                 }
             }
-            .transition(.blurIn(scale: 0.6))
+            .transition(.opacity)
         case .tick:
-            Tick().frame(width: 17, height: 17).transition(.blurIn(scale: 0.4))
+            Tick(size: 15).transition(.opacity)
         case .copied:
             HStack(spacing: 8) {
-                Tick().frame(width: 14, height: 14)
-                Text(tr("Copied. Paste with", "Kopiert. Einfügen mit")).font(.system(size: 12.5, weight: .medium))
+                Tick(size: 12)
+                Text(tr("Copied. Paste with", "Kopiert. Einsetzen mit")).font(.system(size: 12.5, weight: .medium))
                 DarkKey("⌘ V")
             }
             .foregroundStyle(.white.opacity(0.92))
             .fixedSize()
-            .transition(.blurIn(scale: 0.6))
+            .transition(.opacity)
         case .message(let text):
             Text(text)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(.white.opacity(0.9))
                 .fixedSize()
-                .transition(.blurIn(scale: 0.6))
+                .transition(.opacity)
         case .actions(let failure):
             HStack(spacing: 7) {
                 if failure.canRetry {
@@ -110,15 +100,18 @@ struct Bar: View {
                 RoundButton(symbol: "xmark", isHot: stage.hovered == .dismiss)
                     .touch(.dismiss, tr("Close", "Schliessen"), grow: 3)
             }
-            .transition(.blurIn(scale: 0.6))
+            .transition(.opacity)
         }
     }
 
+    private func source(_ look: Look) -> WaveBars.Source {
+        if look == .thinking { return .thinking }
+        if let level = stage.fixedLevel { return .level(level) }
+        return .voice
+    }
+
     private var hint: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "waveform")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.voice)
+        HStack(spacing: 7) {
             if !preferences.hasConnection {
                 Text(tr("Click to set up", "Klicken zum Einrichten"))
             } else if preferences.hotkeyPaused {
@@ -156,39 +149,20 @@ struct Bar: View {
         switch look {
         case .hidden, .line, .tick: return 0
         case .handsFree, .actions: return 7
-        case .thinking: return 16
-        case .voice: return 20
+        case .voice, .thinking: return 18
         default: return 15
         }
     }
 
-    private func touchKind(_ look: Look) -> BarTouch.Kind {
+    /// The bar as a whole can be clicked while nothing happens. Later only its
+    /// buttons can, but the pointer is still noticed.
+    private func touchAction(_ look: Look) -> TouchZone.Action? {
         switch look {
-        case .line: return .start(8)
-        case .hint: return .start(6)
-        case .voice, .handsFree, .actions: return .watch
-        case .hidden, .thinking, .tick, .copied, .message: return .nothing
+        case .line, .hint: return .toggle
+        case .voice, .handsFree, .actions: return TouchZone.Action.none
+        case .hidden, .thinking, .tick, .copied, .message: return nil
         }
     }
-}
-
-/// The bar as a whole can be clicked while nothing happens. Later only its
-/// buttons can, but the pointer is still noticed.
-private struct BarTouch: ViewModifier {
-    enum Kind { case nothing, watch, start(CGFloat) }
-    var look: Kind
-
-    func body(content: Content) -> some View {
-        switch look {
-        case .nothing: content.touchNothing()
-        case .watch: content.touch(.none, "")
-        case .start(let grow): content.touch(.toggle, tr("Start dictation", "Diktat beginnen"), grow: grow)
-        }
-    }
-}
-
-private extension View {
-    func touchNothing() -> some View { background(Color.clear) }
 }
 
 // ---------------------------------------------------------------- Parts
@@ -201,15 +175,15 @@ private struct RoundButton: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(isMain ? .white : .white.opacity(isHot ? 1 : 0.78))
+            .foregroundStyle(isMain ? Color.black : Color.white)
             .frame(width: 28, height: 28)
-            .background {
-                if isMain { Circle().fill(Theme.button) } else { Circle().fill(.white.opacity(isHot ? 0.22 : 0.11)) }
-            }
-            .overlay(Circle().strokeBorder(.white.opacity(isMain ? 0.28 : 0.08), lineWidth: 1))
-            .brightness(isMain && isHot ? 0.1 : 0)
-            .scaleEffect(isHot ? 1.08 : 1)
-            .animation(Motion.word, value: isHot)
+            .background(Circle().fill(.white.opacity(fill)))
+            .animation(Motion.fade, value: isHot)
+    }
+
+    private var fill: Double {
+        if isMain { return isHot ? 1 : 0.92 }
+        return isHot ? 0.24 : 0.12
     }
 }
 
@@ -220,32 +194,44 @@ private struct TextButton: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(.white.opacity(isMain ? 1 : 0.86))
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(isMain ? Color.black : Color.white)
             .padding(.horizontal, 13)
             .frame(height: 28)
-            .background {
-                if isMain { Capsule().fill(Theme.button) } else { Capsule().fill(.white.opacity(isHot ? 0.2 : 0.1)) }
-            }
-            .overlay(Capsule().strokeBorder(.white.opacity(isMain ? 0.28 : 0.08), lineWidth: 1))
-            .brightness(isMain && isHot ? 0.1 : 0)
+            .background(Capsule().fill(.white.opacity(fill)))
             .fixedSize()
-            .animation(Motion.word, value: isHot)
+            .animation(Motion.fade, value: isHot)
+    }
+
+    private var fill: Double {
+        if isMain { return isHot ? 1 : 0.92 }
+        return isHot ? 0.24 : 0.12
     }
 }
 
-struct DarkKey: View {
+/// It worked.
+private struct Tick: View {
+    var size: CGFloat
+
+    var body: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: size, weight: .bold))
+            .foregroundStyle(Theme.good)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct DarkKey: View {
     var text: String
     init(_ text: String) { self.text = text }
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+            .font(.system(size: 11.5, weight: .medium))
             .foregroundStyle(.white)
             .padding(.horizontal, 7)
             .padding(.vertical, 2.5)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(0.14)))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.16), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(0.16)))
     }
 }
 
@@ -256,39 +242,42 @@ struct FailureText {
     let detail: String
     let button: String
 
-    init(_ failure: Dictation.Failure) {
-        let connection = tr("Check connection", "Verbindung prüfen")
+    @MainActor
+    init(_ failure: Dictation.Failure) { self.init(failure, usesServer: Preferences.shared.usesServer) }
+
+    init(_ failure: Dictation.Failure, usesServer: Bool) {
         let saved = tr("Your recording is saved.", "Deine Aufnahme ist gesichert.")
+        let connection = tr("Check connection", "Verbindung prüfen")
+        let settings = tr("Open settings", "Einstellungen öffnen")
+        let sound = tr("Sound settings", "Toneinstellungen")
         switch failure {
         case .notSetUp:
             title = tr("Not set up yet", "Noch nicht eingerichtet")
-            detail = tr("OpenWhisper needs the address of your LiteLLM server and a key.",
-                        "OpenWhisper braucht die Adresse deines LiteLLM-Servers und einen Schlüssel.")
+            detail = tr("One key is missing, then you can start.", "Es fehlt noch ein Schlüssel, dann kann es losgehen.")
             button = tr("Set up", "Einrichten")
         case .microphoneAsked:
             title = tr("May I listen?", "Darf ich zuhören?")
-            detail = tr("Allow the microphone in the system's question. Then dictate again.",
-                        "Erlaube das Mikrofon in der Frage des Systems. Danach nochmal diktieren.")
-            button = tr("Open settings", "Einstellungen öffnen")
+            detail = tr("Allow the microphone, then dictate again.", "Erlaube das Mikrofon und diktiere dann nochmal.")
+            button = settings
         case .microphoneNotAllowed:
             title = tr("The microphone is not allowed", "Das Mikrofon ist nicht erlaubt")
             detail = tr("Switch OpenWhisper on under Privacy & Security, Microphone.",
                         "Schalte OpenWhisper unter Datenschutz & Sicherheit, Mikrofon ein.")
-            button = tr("Open settings", "Einstellungen öffnen")
+            button = settings
         case .noMicrophone:
             title = tr("No microphone found", "Kein Mikrofon gefunden")
             detail = tr("Connect one, or choose it in the sound settings.",
                         "Schliess eines an oder wähle es in den Toneinstellungen.")
-            button = tr("Sound settings", "Toneinstellungen")
+            button = sound
         case .microphoneFailed(let why):
             title = tr("The microphone did not start", "Das Mikrofon ist nicht gestartet")
             detail = why
-            button = tr("Sound settings", "Toneinstellungen")
+            button = sound
         case .microphoneMuted:
             title = tr("The microphone is silent", "Das Mikrofon ist stumm")
-            detail = tr("Not a single sound arrived. It is probably muted, or the wrong one is selected.",
-                        "Es kam kein einziger Ton an. Wahrscheinlich ist es stummgeschaltet oder das falsche ausgewählt.")
-            button = tr("Sound settings", "Toneinstellungen")
+            detail = tr("It is probably muted, or the wrong one is selected.",
+                        "Wahrscheinlich ist es stummgeschaltet oder das falsche ausgewählt.")
+            button = sound
         case .nothingHeard:
             title = tr("I heard nothing", "Ich habe nichts gehört")
             detail = ""
@@ -299,37 +288,36 @@ struct FailureText {
             button = ""
         case .keyRefused:
             title = tr("LiteLLM refuses the key", "LiteLLM lehnt den Schlüssel ab")
-            detail = tr("It is wrong, expired, or not allowed for this model. \(saved)",
-                        "Er ist falsch, abgelaufen oder für dieses Modell nicht erlaubt. \(saved)")
+            detail = saved
             button = connection
         case .relayMissing:
             title = tr("The extension is missing on the server", "Auf dem Server fehlt die Erweiterung")
-            detail = tr("LiteLLM answers, but without openwhisper_live.py. \(saved)",
-                        "LiteLLM antwortet, aber ohne openwhisper_live.py. \(saved)")
+            detail = tr("LiteLLM runs without openwhisper_live.py. \(saved)", "LiteLLM läuft ohne openwhisper_live.py. \(saved)")
             button = connection
         case .offline:
-            title = tr("The server cannot be reached", "Der Server ist nicht erreichbar")
+            title = usesServer ? tr("The server cannot be reached", "Der Server ist nicht erreichbar") : tr("No connection", "Keine Verbindung")
             detail = saved
             button = connection
         case .gemini(let why):
-            title = tr("Gemini refused the dictation", "Gemini hat das Diktat abgelehnt")
+            title = why.lowercased().contains("api key")
+                ? tr("Google refuses the key", "Google lehnt den Schlüssel ab")
+                : tr("Google refuses the dictation", "Google lehnt das Diktat ab")
             detail = why.prefix(160) + " " + saved
             button = connection
         case .googleAway:
-            title = tr("Your server does not reach Google", "Dein Server erreicht Google nicht")
-            detail = tr("LiteLLM answers, but Gemini does not. Often this passes by itself. \(saved)",
-                        "LiteLLM antwortet, Gemini aber nicht. Oft geht das von selbst vorbei. \(saved)")
+            title = usesServer ? tr("Your server does not reach Google", "Dein Server erreicht Google nicht")
+                               : tr("Google does not answer", "Google antwortet nicht")
+            detail = tr("This often passes by itself. \(saved)", "Oft geht das von selbst vorbei. \(saved)")
             button = connection
         case .quota:
             title = tr("Google's quota is used up", "Das Kontingent bei Google ist aufgebraucht")
-            detail = tr("The free tier has limits per minute and per day. Try again later, or switch on billing in Google AI Studio. \(saved)",
-                        "Das Gratiskontingent gilt pro Minute und pro Tag. Versuch es später nochmal oder aktiviere in Google AI Studio die Abrechnung. \(saved)")
+            detail = tr("Try again later, or switch on billing in Google AI Studio. \(saved)",
+                        "Versuch es später nochmal oder aktiviere in Google AI Studio die Abrechnung. \(saved)")
             button = connection
         case .noText:
             title = tr("No text came back", "Es kam kein Text zurück")
-            detail = tr("You were heard, but Gemini sent nothing. Is the right language chosen? \(saved)",
-                        "Du warst zu hören, aber Gemini hat nichts geschickt. Stimmt die gewählte Sprache? \(saved)")
-            button = connection
+            detail = tr("Is the right language chosen? \(saved)", "Stimmt die gewählte Sprache? \(saved)")
+            button = settings
         case .server(let status):
             title = tr("The server reports error \(status)", "Der Server meldet Fehler \(status)")
             detail = saved

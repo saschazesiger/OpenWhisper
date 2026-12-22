@@ -29,13 +29,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Dictation.shared.attach()
         Stage.shared.install()
 
-        let preferences = Preferences.shared
-        if ProcessInfo.processInfo.environment["OPENWHISPER_SERVER"] != nil { return }
+        if Preferences.isTrial { return }
         Permissions.forgetOldVersion()
-        if !preferences.setupDone {
-            MainWindow.shared.startSetup(at: .welcome)
+        if !Preferences.shared.setupDone {
+            MainWindow.shared.startSetup()
         } else if Permissions.control != .granted {
-            MainWindow.shared.open(.home)
+            MainWindow.shared.open(.history)
         }
     }
 
@@ -64,17 +63,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// The disk image itself, or the hidden place from which macOS starts
-    /// apps that were just downloaded.
-    static func isTemporary(_ path: String) -> Bool { path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/") }
-
     /// Running from the mounted disk image works, but everything about it is
     /// temporary: permissions are granted to a path that disappears on eject,
     /// and a login item would point at nothing. So the app offers to move
     /// itself once, at the only moment the user is thinking about installing.
     private func moveOutOfDiskImageIfNeeded() {
+        guard Place.isTemporary else { return }
         let source = Bundle.main.bundleURL
-        guard Self.isTemporary(source.path) else { return }
 
         let alert = NSAlert()
         alert.messageText = tr("Move OpenWhisper to your Applications folder?", "OpenWhisper in den Programme-Ordner bewegen?")
@@ -131,8 +126,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: tr("About OpenWhisper", "Über OpenWhisper"), action: #selector(showAbout), keyEquivalent: "")
-            .target = NSApp.delegate
+        appMenu.addItem(withTitle: tr("About OpenWhisper", "Über OpenWhisper"),
+                        action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: tr("Settings …", "Einstellungen …"), action: #selector(showSettings), keyEquivalent: ",")
             .target = NSApp.delegate
@@ -165,5 +160,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showSettings() { MainWindow.shared.open(.settings) }
-    @objc private func showAbout() { MainWindow.shared.open(.help) }
 }

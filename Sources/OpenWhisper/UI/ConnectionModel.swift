@@ -1,158 +1,247 @@
-import AppKit
-import Security
 import SwiftUI
 
-/// The state of the connection form. Shared, so that setup and the page show
-/// the same thing.
+/// What is typed into the connection form, and what the check says about it.
+///
+/// The form works on a copy. Only a connection that works replaces the one in
+/// use, so looking around in the form can break nothing.
 @MainActor
 final class ConnectionModel: ObservableObject {
     static let shared = ConnectionModel()
 
     enum State: Equatable {
-        case untested, running
-        case success(milliseconds: Int)
+        case untested, running, success
         case failure(ConnectionProblem)
     }
 
-    @Published var state = State.untested
-    @Published var reached: Set<ConnectionStep> = []
-    @Published var extensionFolder: URL?
-    @Published var kitFolder: URL?
-    @Published var saveError: String?
+    @Published private(set) var usesServer = false
+    @Published private(set) var googleKey = ""
+    @Published private(set) var server = ""
+    @Published private(set) var apiKey = ""
+    @Published private(set) var state = State.untested
 
+    /// Counts the checks, so that a late answer to an old one is ignored.
     private var run = 0
+    private var waiting: DispatchWorkItem?
 
-    /// Typing makes the last result worthless.
-    func edited() {
-        run += 1
-        if state != .untested { state = .untested }
-        reached = []
-        Preferences.shared.isVerified = false
+    /// A used-up quota is no reason to stop: the key itself is fine.
+    var isConnected: Bool { state == .success || state == .failure(.geminiQuota) }
+
+    /// Fills the form with the connection in use.
+    func load() {
+        let preferences = Preferences.shared
+        usesServer = preferences.usesServer
+        googleKey = preferences.googleKey
+        server = preferences.server
+        apiKey = preferences.apiKey
+        settle()
     }
 
-    func check() async {
+    /// Freezes a moment for the screenshots.
+    func pose(_ state: State, usesServer: Bool) {
+        guard Demo.isOn else { return }
+        self.usesServer = usesServer
+        self.state = state
+    }
+
+    // ------------------------------------------------------------ typing
+
+    func use(server isServer: Bool) {
+        usesServer = isServer
+        let preferences = Preferences.shared
+        if isServer, apiKey.isEmpty { apiKey = preferences.storedKey(.server) }
+        if !isServer, googleKey.isEmpty { googleKey = preferences.storedKey(.google) }
+        settle()
+    }
+
+    func edit(server text: String) {
+        guard text != server else { return }
+        server = text
+        settle()
+    }
+
+    func edit(apiKey text: String) {
+        guard text != apiKey else { return }
+        apiKey = text
+        settle()
+    }
+
+    /// Pasting is all it takes. Whoever types gets a moment to finish.
+    func edit(googleKey text: String) {
+        guard text != googleKey else { return }
+        let isPasted = abs(text.count - googleKey.count) != 1
+        googleKey = text
+        settle()
+        guard Self.clean(text).count >= 20, state == .untested else { return }
+        let work = DispatchWorkItem { [weak self] in self?.check() }
+        waiting = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (isPasted ? 0 : 1.2), execute: work)
+    }
+
+    /// Every change makes the last result worthless, except when it leads
+    /// back to the connection in use.
+    private func settle() {
+        run += 1
+        waiting?.cancel()
+        let preferences = Preferences.shared
+        state = preferences.isVerified && target != nil && target == preferences.target ? .success : .untested
+    }
+
+    private var target: Target? {
+        guard usesServer else {
+            let key = Self.clean(googleKey)
+            return key.isEmpty ? nil : .google(key: key)
+        }
+        let key = Self.clean(apiKey)
+        guard let address = ServerAddress(server), !key.isEmpty else { return nil }
+        return .server(address, key: key)
+    }
+
+    /// Keys have no blanks. Those come from copying.
+    private static func clean(_ key: String) -> String { key.filter { !$0.isWhitespace } }
+
+    // ------------------------------------------------------------ check
+
+    var canCheck: Bool {
+        let isFilled = usesServer ? !server.isEmpty && !apiKey.isEmpty : !googleKey.isEmpty
+        return isFilled && state != .running
+    }
+
+    func check() {
+        guard canCheck else { return }
+        waiting?.cancel()
+        guard let target else {
+            state = .failure(.badAddress)
+            return
+        }
         run += 1
         let current = run
-        let preferences = Preferences.shared
-        preferences.server = preferences.server.trimmingCharacters(in: .whitespacesAndNewlines)
-        preferences.apiKey = preferences.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Show the address the way it is really used.
-        if let address = ServerAddress(preferences.server) { preferences.server = address.text }
-        withAnimation(Motion.soft) { state = .running; reached = [] }
-
-        let (result, server) = await ConnectionCheck.run(address: preferences.server, key: preferences.apiKey) { step in
-            DispatchQueue.main.async {
-                guard self.run == current else { return }
-                withAnimation(Motion.morph) { _ = self.reached.insert(step) }
-            }
-        }
-        guard run == current else { return }
-        if let server, server.text != preferences.server { preferences.server = server.text }
-        // The server built by this app came with its master key. For everyday
-        // use one that can only dictate is enough.
-        if case .success = result, let server, preferences.apiKey.hasPrefix(Self.masterPrefix) {
-            let limited = await ConnectionCheck.makeLimitedKey(server: server, master: preferences.apiKey)
+        state = .running
+        Task {
+            let (result, address) = await ConnectionCheck.run(target) { _ in }
             guard run == current else { return }
-            if let limited { preferences.apiKey = limited }
-            Log.write(limited == nil ? "no limited key, the master key stays in use" : "master key replaced by a limited one")
+            finish(result, of: target, at: address)
         }
-        // Let the last tick be seen before the summary.
-        try? await Task.sleep(nanoseconds: 120_000_000)
-        guard run == current else { return }
-        withAnimation(Motion.morph) {
-            switch result {
-            case .success(let time):
-                state = .success(milliseconds: time)
-                preferences.isVerified = true
-                Log.write("connection check: fine, \(time) ms")
-            case .failure(let problem):
-                state = .failure(problem)
-                preferences.isVerified = false
-                Log.write("connection check: failed at \(problem.step)")
+    }
+
+    private func finish(_ result: ConnectionCheck.Result, of target: Target, at address: ServerAddress?) {
+        let preferences = Preferences.shared
+        switch result {
+        case .success(let milliseconds):
+            state = .success
+            Log.write("connection check: fine, \(milliseconds) ms")
+            announce(tr("Connected", "Verbunden"))
+        case .failure(let problem):
+            state = .failure(problem)
+            Log.write("connection check: failed at \(problem.step)")
+            let text = ProblemText(problem, usesServer: usesServer)
+            announce(text.title + ". " + text.detail)
+            if !isConnected, target == preferences.target { preferences.isVerified = false }
+        }
+        guard isConnected else { return }
+
+        switch target {
+        case .google(let key):
+            googleKey = key
+            preferences.googleKey = key
+        case .server(let typed, let key):
+            // The address the way it is really used.
+            server = (address ?? typed).text
+            apiKey = key
+            preferences.server = server
+            preferences.apiKey = key
+        }
+        preferences.usesServer = usesServer
+        preferences.isVerified = true
+    }
+}
+
+// ---------------------------------------------------------------- Words for problems
+
+struct ProblemText {
+    let title: String
+    let detail: String
+
+    init(_ problem: ConnectionProblem, usesServer: Bool) {
+        switch problem {
+        case .badAddress:
+            title = tr("This is not an address", "Das ist keine Adresse")
+            detail = tr("It should look like https://litellm.example.com or http://192.168.1.20:4000.",
+                        "Sie sollte aussehen wie https://litellm.example.com oder http://192.168.1.20:4000.")
+        case .hostNotFound:
+            title = tr("No server with this name", "Kein Server mit diesem Namen")
+            detail = tr("Check the spelling. Does the server need a VPN?", "Prüfe die Schreibweise. Braucht der Server ein VPN?")
+        case .certificate:
+            title = tr("The certificate is not trusted", "Dem Zertifikat wird nicht vertraut")
+            detail = tr("It is expired, made for another name, or self-signed.",
+                        "Es ist abgelaufen, für einen anderen Namen ausgestellt oder selbst signiert.")
+        case .notEncrypted:
+            title = tr("This port does not speak https", "Dieser Port spricht kein https")
+            detail = tr("In your own network start the address with http://.", "Schreib die Adresse im eigenen Netz mit http:// am Anfang.")
+        case .redirected(let target):
+            title = tr("The server points to another address", "Der Server verweist auf eine andere Adresse")
+            detail = tr("Enter the address where LiteLLM itself answers. The server points to \(target)",
+                        "Trag die Adresse ein, unter der LiteLLM selbst antwortet. Der Server verweist auf \(target)")
+        case .noAnswer(let why):
+            if usesServer {
+                title = tr("The server does not answer", "Der Server antwortet nicht")
+                detail = tr("Is LiteLLM running, and is the port right (usually 4000)?", "Läuft LiteLLM, und stimmt der Port (meist 4000)?")
+                    + (why.isEmpty ? "" : " " + why)
+            } else {
+                title = tr("No connection", "Keine Verbindung")
+                detail = tr("Google cannot be reached. Is this Mac online?", "Google ist nicht erreichbar. Ist dieser Mac online?")
             }
-        }
-    }
-
-    // ------------------------------------------------------------ files
-
-    static func resource(_ name: String) -> URL? {
-        if let url = Bundle.main.url(forResource: name, withExtension: nil, subdirectory: "server") { return url }
-        // The screenshot tool runs from the repository, without a bundle.
-        let local = URL(fileURLWithPath: "litellm/\(name)")
-        return Demo.isOn && FileManager.default.fileExists(atPath: local.path) ? local : nil
-    }
-
-    func saveExtension() {
-        guard let source = Self.resource("openwhisper_live.py") else { return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "openwhisper_live.py"
-        panel.message = tr("Put the file next to the config.yaml of your LiteLLM server.",
-                           "Leg die Datei neben die config.yaml deines LiteLLM-Servers.")
-        guard panel.runModal() == .OK, let target = panel.url else { return }
-        do {
-            try Data(contentsOf: source).write(to: target, options: .atomic)
-            extensionFolder = target.deletingLastPathComponent()
-            saveError = nil
-        } catch { saveError = error.localizedDescription }
-    }
-
-    /// Everything for a server of one's own: LiteLLM, database, extension and
-    /// passwords. What remains is one command.
-    /// Returns whether it did.
-    func saveKit(geminiKey: String) -> Bool {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.prompt = tr("Save here", "Hier sichern")
-        panel.message = tr("A folder “openwhisper-server” will be created here.", "Hier wird ein Ordner «openwhisper-server» angelegt.")
-        guard panel.runModal() == .OK, let parent = panel.url else { return false }
-        let folder = parent.appendingPathComponent("openwhisper-server", isDirectory: true)
-        guard !FileManager.default.fileExists(atPath: folder.path) else {
-            // It may hold the password of a running server.
-            saveError = tr("There is already a folder “openwhisper-server”. Please choose another place.",
-                           "Dort gibt es schon einen Ordner «openwhisper-server». Bitte wähle einen anderen Ort.")
-            return false
-        }
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            for name in ["openwhisper_live.py", "config.yaml", "docker-compose.yml"] {
-                guard let source = Self.resource(name) else { throw CocoaError(.fileNoSuchFile) }
-                try Data(contentsOf: source).write(to: folder.appendingPathComponent(name))
+        case .notLiteLLM(let status):
+            title = tr("Something else answers there", "Dort antwortet etwas anderes")
+            detail = tr("A server is running at this address, but it is not LiteLLM (status \(status)). Is a sub-path or a port missing?",
+                        "Unter dieser Adresse läuft ein Server, aber nicht LiteLLM (Status \(status)). Fehlt ein Unterpfad oder ein Port?")
+        case .serverError(let status):
+            title = tr("The server reports error \(status)", "Der Server meldet Fehler \(status)")
+            detail = tr("LiteLLM is probably still starting. Look at its log.", "Wahrscheinlich startet LiteLLM noch. Ein Blick in sein Log hilft.")
+        case .keyRefused(let why):
+            title = tr("LiteLLM refuses the key", "LiteLLM lehnt den Schlüssel ab")
+            detail = tr("Is it complete, still valid, and allowed for the model \(GeminiLive.model)?",
+                        "Ist er vollständig, noch gültig und für das Modell \(GeminiLive.model) erlaubt?")
+                + (why.isEmpty ? "" : " " + tr("LiteLLM says: ", "LiteLLM sagt: ") + why)
+        case .relayMissing:
+            title = tr("The extension is missing", "Die Erweiterung fehlt")
+            detail = tr("LiteLLM accepts the key, but runs without openwhisper_live.py. Add it, then restart LiteLLM.",
+                        "LiteLLM akzeptiert den Schlüssel, läuft aber ohne openwhisper_live.py. Ergänze die Datei und starte LiteLLM neu.")
+        case .relayOutdated:
+            title = tr("The extension is too old", "Die Erweiterung ist zu alt")
+            detail = tr("Replace openwhisper_live.py on the server, then restart LiteLLM.",
+                        "Ersetze openwhisper_live.py auf dem Server und starte LiteLLM neu.")
+        case .geminiKeyMissing:
+            title = tr("The server has no Gemini key", "Dem Server fehlt der Gemini-Schlüssel")
+            detail = tr("Set GEMINI_API_KEY where LiteLLM runs, then restart it.", "Setze GEMINI_API_KEY dort, wo LiteLLM läuft, und starte es neu.")
+        case .geminiKeyRefused(let why):
+            if usesServer {
+                title = tr("Google refuses the server's key", "Google lehnt den Schlüssel des Servers ab")
+                detail = tr("Check GEMINI_API_KEY on the server. Google says: ", "Prüfe GEMINI_API_KEY auf dem Server. Google sagt: ") + why
+            } else {
+                title = tr("Google refuses the key", "Google lehnt den Schlüssel ab")
+                detail = tr("Copy it again, all of it. Google says: ", "Kopier ihn nochmal, und zwar ganz. Google sagt: ") + why
             }
-            let master = Self.masterPrefix + Self.secret()
-            let environment = """
-            # Created by OpenWhisper. Keep this file private.
-            GEMINI_API_KEY=\(geminiKey.trimmingCharacters(in: .whitespacesAndNewlines))
-            LITELLM_MASTER_KEY=\(master)
-            LITELLM_SALT_KEY=sk-\(Self.secret())
-            POSTGRES_PASSWORD=\(Self.secret())
-            # Its own name, so that this folder never meets the database of an older one.
-            COMPOSE_PROJECT_NAME=openwhisper-\(Self.secret().prefix(8))
-
-            """
-            let file = folder.appendingPathComponent(".env")
-            guard FileManager.default.createFile(atPath: file.path, contents: Data(environment.utf8),
-                                                 attributes: [.posixPermissions: 0o600]) else { throw CocoaError(.fileWriteUnknown) }
-            kitFolder = folder
-            saveError = nil
-            edited()
-            Preferences.shared.server = "http://localhost:4000"
-            Preferences.shared.apiKey = master
-            return true
-        } catch {
-            saveError = error.localizedDescription
-            return false
+        case .geminiUnreachable(let why):
+            if usesServer {
+                title = tr("The server does not reach Google", "Der Server erreicht Google nicht")
+                detail = tr("It needs access to generativelanguage.googleapis.com, port 443. ",
+                            "Er braucht Zugriff auf generativelanguage.googleapis.com, Port 443. ") + why
+            } else {
+                title = tr("Google does not answer", "Google antwortet nicht")
+                detail = tr("This often passes by itself. Try again in a moment.", "Oft geht das von selbst vorbei. Versuch es gleich nochmal.")
+            }
+        case .geminiQuota:
+            title = tr("Connected, but the quota is used up", "Verbunden, aber das Kontingent ist aufgebraucht")
+            detail = tr("Google's free tier has limits per minute and per day. Try again later, or switch on billing in Google AI Studio.",
+                        "Googles Gratiskontingent gilt pro Minute und pro Tag. Versuch es später nochmal oder aktiviere in Google AI Studio die Abrechnung.")
+        case .noWebSocket(let status):
+            title = tr("WebSockets do not get through", "WebSockets kommen nicht durch")
+            detail = tr("Normal requests work, the live connection does not. The reverse proxy in front of LiteLLM has to pass it on.",
+                        "Normale Anfragen gehen, die Live-Verbindung nicht. Der Reverse Proxy vor LiteLLM muss sie durchlassen.")
+                + (status.map { " (\($0))" } ?? "")
+        case .liveFailed(let why):
+            title = tr("The connection broke off", "Die Verbindung brach ab")
+            detail = why
         }
-    }
-
-    private static let masterPrefix = "sk-master-"
-
-    private static func secret() -> String {
-        var bytes = [UInt8](repeating: 0, count: 24)
-        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
-            return UUID().uuidString.replacingOccurrences(of: "-", with: "") + UUID().uuidString.prefix(8)
-        }
-        return bytes.map { String(format: "%02x", $0) }.joined()
     }
 }

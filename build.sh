@@ -62,15 +62,9 @@ lipo -create "${BINARIES[@]}" -output "$APP/Contents/MacOS/$NAME"
 
 [[ -f "$ROOT/assets/AppIcon.icns" ]] && cp "$ROOT/assets/AppIcon.icns" "$APP/Contents/Resources/"
 
-# The server half: the app hands these files out on its Connection page.
-mkdir -p "$APP/Contents/Resources/server"
-for file in openwhisper_live.py config.yaml docker-compose.yml; do
-    cp "$ROOT/litellm/$file" "$APP/Contents/Resources/server/"
-done
-
 mkdir -p "$APP/Contents/Resources/en.lproj" "$APP/Contents/Resources/de.lproj"
 cat > "$APP/Contents/Resources/de.lproj/InfoPlist.strings" <<'STRINGS'
-"NSMicrophoneUsageDescription" = "OpenWhisper hört nur zu, während du diktierst, und schickt die Aufnahme an deinen eigenen LiteLLM-Server.";
+"NSMicrophoneUsageDescription" = "OpenWhisper hört nur zu, während du diktierst, und schickt die Aufnahme an Google Gemini oder an deinen eigenen Server.";
 "NSLocalNetworkUsageDescription" = "Wenn dein LiteLLM-Server im Heimnetz steht, verbindet sich OpenWhisper direkt mit ihm.";
 STRINGS
 
@@ -95,7 +89,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <!-- A menu bar app: no dock icon, no app switcher entry. -->
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>OpenWhisper only listens while you dictate, and sends the recording to your own LiteLLM server.</string>
+  <key>NSMicrophoneUsageDescription</key><string>OpenWhisper only listens while you dictate, and sends the recording to Google Gemini or to your own server.</string>
   <key>NSLocalNetworkUsageDescription</key><string>If your LiteLLM server is in your home network, OpenWhisper connects to it directly.</string>
   <!-- The server's address is the user's choice, and in a home network that
        is often plain http. The app warns when it is http on the internet. -->

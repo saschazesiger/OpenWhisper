@@ -5,8 +5,9 @@ import Foundation
 //
 //     ./tests/run-tests.sh
 //
-// With MOCK_SERVER set to an address where LiteLLM (or litellm/mock_gemini.py
-// behind it) is running, the network scenarios run as well: tests/network.sh.
+// With MOCK_SERVER set to an address where LiteLLM is running, the network
+// scenarios run as well, and with MOCK_GOOGLE=1 the same without a server in
+// between, against OPENWHISPER_GEMINI_BASE. See tests/network.sh.
 
 nonisolated(unsafe) var failures = 0
 nonisolated(unsafe) var checks = 0
@@ -27,7 +28,13 @@ enum CoreTests {
     static func main() async {
         let environment = ProcessInfo.processInfo.environment
         if environment["NETWORK_ONLY"] == nil { logic() }
-        if let address = environment["MOCK_SERVER"] { await network(address) }
+        let key = environment["MOCK_KEY"]
+        if environment["MOCK_GOOGLE"] == "1" {
+            await network(.google(key: key ?? "test"))
+        } else if let address = environment["MOCK_SERVER"] {
+            if let server = ServerAddress(address) { await network(.server(server, key: key ?? "sk-test")) }
+            else { check(false, "the address of the server") }
+        }
         print("\n\(checks - failures)/\(checks) checks passed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -40,6 +47,8 @@ enum CoreTests {
         gestures()
         addresses()
         messages()
+        targets()
+        vocabulary()
         turnText()
         cardLayout()
         waves()
@@ -284,6 +293,63 @@ enum CoreTests {
         check(events("not json").isEmpty && events("[]").isEmpty && events(#"{"usageMetadata":{}}"#).isEmpty, "everything else is ignored")
     }
 
+    static func targets() {
+        section("The way to Gemini")
+        let google = Target.google(key: "AIzaSecret")
+        let own = Target.server(ServerAddress("https://a.com/x")!, key: "sk-1")
+        if ProcessInfo.processInfo.environment["OPENWHISPER_GEMINI_BASE"] == nil {
+            check(google.request.url?.absoluteString
+                    == "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
+                  "Google's address", google.request.url?.absoluteString ?? "nil")
+        }
+        check(google.request.value(forHTTPHeaderField: "x-goog-api-key") == "AIzaSecret"
+                && google.request.value(forHTTPHeaderField: "Authorization") == nil, "with Google's header")
+        check(google.request.url?.absoluteString.contains("AIzaSecret") == false, "and the key never in the address")
+        check(own.request.url?.absoluteString == "wss://a.com/x/gemini/openwhisper/live?model=gemini-transcribe-live-1", "the server's address")
+        check(own.request.value(forHTTPHeaderField: "Authorization") == "Bearer sk-1"
+                && own.request.value(forHTTPHeaderField: "x-goog-api-key") == nil, "with the server's header")
+
+        func code(_ error: LiveError?) -> String {
+            guard case .rejected(let code, _)? = error else { return "none" }
+            return code
+        }
+        func words(_ error: LiveError?) -> String {
+            guard case .rejected(_, let message)? = error else { return "" }
+            return message
+        }
+        check(code(google.refusal(status: 429)) == "gemini_quota", "429 is the quota")
+        check([400, 401, 403, 404].allSatisfy { code(google.refusal(status: $0)) == "gemini_refused" }, "other 4xx are a refusal")
+        check([302, 500, 503].allSatisfy { code(google.refusal(status: $0)) == "gemini_unreachable" }, "the rest is Google's own trouble")
+        check(own.refusal(status: 403) == .refused(status: 403), "a server's status stays a status")
+
+        check([1003, 1007, 1008].allSatisfy { code(google.closing(code: $0, reason: "")) == "gemini_refused" }, "refused after connecting")
+        check([1002, 1009, 1011, 4000].allSatisfy { code(google.closing(code: $0, reason: "x")) == "gemini_unreachable" }, "broken off by Google")
+        check([0, 1000, 1001, 1005, 1006, 1015].allSatisfy { google.closing(code: $0, reason: "x") == nil }, "a normal end or none says nothing")
+        check(code(google.closing(code: 1011, reason: "You exceeded your current Quota")) == "gemini_quota"
+                && code(google.closing(code: 1008, reason: "RESOURCE_EXHAUSTED")) == "gemini_quota", "the quota has many codes")
+        check(words(google.closing(code: 1007, reason: "API key AIzaSecret not valid")) == "API key *** not valid", "the key is not repeated")
+        check(words(google.closing(code: 1011, reason: "")).contains("1011"), "without a reason there is the code")
+        check(code(own.closing(code: 1008, reason: "x")) == "gemini_refused" && own.closing(code: 1011, reason: "x") == nil, "a server's close as before")
+
+        check(code(google.failure(code: "RESOURCE_EXHAUSTED", message: "x")) == "gemini_quota", "Google's word for the quota")
+        check(code(google.failure(code: "UNAVAILABLE", message: "x")) == "gemini_unreachable"
+                && code(google.failure(code: "503", message: "x")) == "gemini_unreachable", "for being away")
+        check(google.failure(code: "UNAUTHENTICATED", message: "AIzaSecret?") == .rejected(code: "gemini_refused", message: "***?"), "and for the key")
+        check(own.failure(code: "gemini_key_missing", message: "x") == .rejected(code: "gemini_key_missing", message: "x"), "the relay's codes stay")
+        check(LiveError.rejected(code: "gemini_quota", message: "").isWorthRetrying && !LiveError.rejected(code: "gemini_refused", message: "").isWorthRetrying,
+              "waiting helps against a quota, not against a wrong key")
+    }
+
+    static func vocabulary() {
+        section("Your words")
+        check(Vocabulary.parse(" Müller AG,Zürich ;\n Q3-Budget,, zürich,") == ["Müller AG", "Zürich", "Q3-Budget"], "commas separate, doubles go",
+              "\(Vocabulary.parse(" Müller AG,Zürich ;\n Q3-Budget,, zürich,"))")
+        check(Vocabulary.parse("  , ").isEmpty, "nothing stays nothing")
+        check(Vocabulary.parse(String(repeating: "a", count: 81)).isEmpty, "a paragraph is not a word")
+        let words = ["OpenWhisper", "Sandra Aebischer"]
+        check(Vocabulary.parse(Vocabulary.text(words)) == words, "there and back")
+    }
+
     static func turnText() {
         section("Collecting a turn")
         var smart = TurnText(mode: .smart)
@@ -366,20 +432,20 @@ enum CoreTests {
 
     // ------------------------------------------------------------ network
 
-    static func network(_ address: String) async {
+    static func network(_ target: Target) async {
         let scenario = ProcessInfo.processInfo.environment["MOCK_SCENARIO"] ?? "normal"
-        let key = ProcessInfo.processInfo.environment["MOCK_KEY"] ?? "sk-test"
-        section("A dictation through the server (\(scenario))")
-        guard let server = ServerAddress(address) else { check(false, "address"); return }
+        var isDirect = false
+        if case .google = target { isDirect = true }
+        section("A dictation \(isDirect ? "straight to Google" : "through the server") (\(scenario))")
 
-        // The check of the Connection page. Not where the first connection is
+        // The check of the connection form. Not where the first connection is
         // the one that fails: the check would use it up.
         if ["normal", "bad_key", "refuse_key", "not_installed"].contains(scenario) {
             let steps = Steps()
-            let (result, _) = await ConnectionCheck.run(address: address, key: key) { steps.add($0) }
+            let (result, _) = await ConnectionCheck.run(target) { steps.add($0) }
             switch (scenario, result) {
             case ("normal", .success(let time)):
-                check(steps.all == ConnectionStep.allCases, "the check passes all five stations (\(time) ms)", "\(steps.all)")
+                check(steps.all == (isDirect ? [.live] : ConnectionStep.allCases), "the check passes every step (\(time) ms)", "\(steps.all)")
             case ("bad_key", .failure(.keyRefused(let detail))): check(!detail.isEmpty, "LiteLLM says why", detail); check(steps.all == [.server], "the check names the LiteLLM key")
             case ("refuse_key", .failure(.geminiKeyRefused)): check(true, "the check names the Gemini key")
             case ("not_installed", .failure(.relayMissing)): check(steps.all == [.server, .key], "the check notices the missing extension")
@@ -387,8 +453,7 @@ enum CoreTests {
             }
         }
 
-        let utterance = Utterance(.init(target: .init(server: server, key: key), mode: .smart,
-                                        languages: ["de-DE"], vocabulary: ["Zürich"]))
+        let utterance = Utterance(.init(target: target, mode: .smart, languages: ["de-DE"], vocabulary: ["Zürich"]))
         let seen = Seen()
         utterance.onPreview = { seen.add($0) }
         utterance.onLink = { seen.add(link: $0) }
@@ -429,7 +494,7 @@ enum CoreTests {
             }
         } catch {
             print("        error: \(error)")
-            if scenario == "not_installed" || scenario == "bad_key" {
+            if case .server(let server, let key) = target, scenario == "not_installed" || scenario == "bad_key" {
                 let reason = await ConnectionCheck.reason(server: server, key: key)
                 if scenario == "not_installed" { check(reason == .relayMissing, "the dictation can name the missing extension", "\(String(describing: reason))") }
                 else if case .keyRefused? = reason { check(true, "the dictation can name the key") }
@@ -437,6 +502,10 @@ enum CoreTests {
             }
             check(["refuse_key", "bad_key", "not_installed"].contains(scenario), "an error is right here")
             check(seen.fatal != nil || error is LiveError, "the reason is known")
+            if scenario == "refuse_key" {
+                let words = "\(seen.fatal.map { "\($0)" } ?? "") \(error)"
+                check(words.contains("gemini_refused") && words.contains("API key not valid"), "in Google's words", words)
+            }
         }
     }
 

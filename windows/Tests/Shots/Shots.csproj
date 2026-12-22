@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Photographs the real windows with made-up data: Shots.exe <folder> -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AssemblyName>Shots</AssemblyName>
+    <RootNamespace>OpenWhisper</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <!-- The number is in the pictures. -->
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../../VERSION').Trim())</Version>
+    <ApplicationManifest>../../app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Net.Http" />
+    <!-- The app itself, without its start. -->
+    <Compile Include="../../Core/**/*.cs" LinkBase="Core" />
+    <Compile Include="../../System/**/*.cs" LinkBase="System" />
+    <Compile Include="../../UI/**/*.cs" LinkBase="UI" Exclude="../../UI/App.cs" />
+    <EmbeddedResource Include="../../../assets/*.ico" LogicalName="%(Filename)%(Extension)" Link="assets/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

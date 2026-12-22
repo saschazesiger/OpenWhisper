@@ -5,8 +5,9 @@ for a key that is often a bare modifier, while another application is in front. 
 part of OpenWhisper most likely to break in a way nobody notices, so it is worth writing
 down how it works.
 
-The code is [`System/Hotkey.swift`](../Sources/OpenWhisper/System/Hotkey.swift), and what a press means in
-[`Core/KeyGesture.swift`](../Sources/OpenWhisper/Core/KeyGesture.swift).
+What a press means is the same on both systems and lives in `Core/KeyGesture`. How the key is heard differs:
+first the Mac ([`System/Hotkey.swift`](../Sources/OpenWhisper/System/Hotkey.swift)), then
+[Windows](#windows).
 
 ## Why not RegisterEventHotKey
 
@@ -91,3 +92,19 @@ swallowed completely, including its repetitions and its key-up.
 The app presses Command-V itself. The user may still be lifting the key at that moment, and V with
 Option held would be a different command, so it waits until no modifier is down. Its own key press
 carries a mark, so it is not taken for a shortcut.
+
+## Windows
+
+`RegisterHotKey` has the same three gaps as its counterpart on the Mac, so the app uses a low-level keyboard
+hook ([`windows/System/`](../windows/System)). It needs no permission, but it has traps of its own:
+
+- **Speed.** Every key of the computer waits for the hook, and Windows removes a slow one without a word.
+  It runs on a thread of its own, does nothing but decide, and is installed afresh from time to time while
+  nobody is typing, and after sleep or a locked screen.
+- **AltGr** arrives as left Ctrl plus right Alt. The left Ctrl is made up, recognisable by its scan code, and
+  is ignored.
+- **Alt on its own opens the menu** of the app in front. When Alt is the chosen key, an unassigned key is
+  sent before it is let go, and the menu stays closed.
+- **Apps that run as administrator** hide their keys from everybody else. The bar still works there, but the
+  text has to be pasted by hand.
+- **A lost key-up** is found the same way as on the Mac, by comparing with the real state of the keyboard.

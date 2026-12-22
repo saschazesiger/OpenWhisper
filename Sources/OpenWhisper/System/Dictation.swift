@@ -39,7 +39,7 @@ final class Dictation: ObservableObject {
         case relayMissing
         case offline
         case gemini(String)
-        /// LiteLLM answers, but Google does not.
+        /// Everything else works, but Google does not answer.
         case googleAway
         case quota
         case server(Int)
@@ -70,9 +70,9 @@ final class Dictation: ObservableObject {
     @Published private(set) var phase = Phase.idle
     @Published private(set) var link = Utterance.Link.connecting
     @Published private(set) var lastText = ""
-    /// When the current dictation began. The clock on the card reads it.
-    @Published private(set) var startedAt = Date()
-    /// Recordings that are being sent again from the history page.
+    /// Set only when the end is near: Google takes ten minutes at a time.
+    @Published private(set) var secondsLeft: Int?
+    /// Recordings that are being sent again from the history.
     @Published private(set) var resending: Set<String> = []
 
     let live = LiveText()
@@ -92,8 +92,6 @@ final class Dictation: ObservableObject {
         var isFromDisk = false
         /// Known, but not inserted yet.
         var text: String?
-        /// Begun with the button in the app's own window.
-        var isFromWindow = false
         /// What was on the bar before. If this turns out to be a shortcut and
         /// not a dictation, it comes back.
         var before: Shown?
@@ -186,14 +184,13 @@ final class Dictation: ObservableObject {
     // ------------------------------------------------------------ start
 
     /// Click on the bar, or the menu.
-    func toggle(fromWindow: Bool = false) {
+    func toggle() {
         if phase.isListening {
             listener.reset()
             finish()
         } else {
             listener.lockFromOutside()
             begin(handsFree: true, quietly: false)
-            current?.isFromWindow = fromWindow
         }
     }
 
@@ -303,7 +300,7 @@ final class Dictation: ObservableObject {
         take.isRevealed = true
         let prepared = Date().timeIntervalSince(take.began) * 1_000
         Stage.shared.moveToCurrentScreen()
-        startedAt = take.began
+        secondsLeft = nil
         phase = .listening(handsFree: take.handsFree)
         Sounds.start()
         // After the views have been built, so this is what the eye sees.
@@ -331,7 +328,10 @@ final class Dictation: ObservableObject {
         let now = Date()
         if recorder.meter.level > 0.2 { take.lastVoice = now }
         if recorder.meter.level > 0.38 { take.voice += 0.5 }
-        let tooLong = now.timeIntervalSince(take.began) > GeminiLive.longestTake
+        let left = GeminiLive.longestTake - now.timeIntervalSince(take.began)
+        let shownLeft = left <= 30 ? max(0, Int(left)) : nil
+        if shownLeft != secondsLeft { secondsLeft = shownLeft }
+        let tooLong = left < 0
         let forgotten = take.handsFree && now.timeIntervalSince(take.lastVoice) > 120
         // The key-up never came. Nobody is speaking on purpose any more.
         let orphaned = !take.handsFree && !listener.isActive
@@ -426,7 +426,11 @@ final class Dictation: ObservableObject {
         if current === take { current = nil; goOn() }
     }
 
-    private func stopClock() { clock?.invalidate(); clock = nil }
+    private func stopClock() {
+        clock?.invalidate()
+        clock = nil
+        if secondsLeft != nil { secondsLeft = nil }
+    }
 
     private func finish() {
         guard let take = current, phase.isListening || !take.isRevealed else { return }
@@ -502,7 +506,7 @@ final class Dictation: ObservableObject {
         let result: Inserter.Result
         // In the app's own window there is no text to continue, except where
         // dictation is being tried out.
-        let isAtHome = NSApp.isActive && (take.isFromWindow || !Inserter.isEditingHere)
+        let isAtHome = NSApp.isActive && !Inserter.isEditingHere
         if Preferences.shared.autoPaste, !isAtHome {
             result = await Inserter.insert(text)
         } else {
@@ -542,10 +546,11 @@ final class Dictation: ObservableObject {
 
     /// LiteLLM answers a WebSocket with 403 for a wrong key, for a missing
     /// extension and when its database is down. Only asking again tells.
+    /// Google needs no second question, it names its reason.
     private static func diagnose(_ error: Error) async -> Failure {
         guard case .refused(let status)? = error as? LiveError, status == 401 || status == 403,
-              let target = Preferences.shared.target else { return failure(from: error) }
-        switch await ConnectionCheck.reason(server: target.server, key: target.key) {
+              case .server(let server, let key)? = Preferences.shared.target else { return failure(from: error) }
+        switch await ConnectionCheck.reason(server: server, key: key) {
         case .relayMissing?: return .relayMissing
         case .serverError(let status)?: return .server(status)
         case .noAnswer?, .hostNotFound?: return .offline
@@ -561,7 +566,7 @@ final class Dictation: ObservableObject {
             if status == 404 { return .relayMissing }
             return .server(status)
         case .rejected(LiveError.quota, _): return .quota
-        case .rejected("gemini_unreachable", _): return .googleAway
+        case .rejected(LiveError.googleAway, _): return .googleAway
         case .rejected(_, let message): return .gemini(message)
         case .unreachable, .dropped, .timeout: return .offline
         }
@@ -604,7 +609,7 @@ final class Dictation: ObservableObject {
         }
     }
 
-    /// "Try again" on the history page. The text goes to the clipboard,
+    /// "Send again" in the history. The text goes to the clipboard,
     /// because there is no cursor to put it at.
     func resend(_ saved: UnsentTake) async -> Failure? {
         guard !resending.contains(saved.id), let pcm = try? Data(contentsOf: saved.url),
@@ -651,13 +656,6 @@ final class Dictation: ObservableObject {
         rest(after: failure.isHint ? 2.4 : 9)
     }
 
-    private func announce(_ text: String) {
-        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-            .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue,
-        ])
-    }
-
     /// The bar goes back to sleep.
     func dismiss() {
         rest?.cancel()
@@ -682,12 +680,12 @@ final class Dictation: ObservableObject {
     private func settle(_ phase: Phase) { if self.phase != phase { self.phase = phase } }
 
     /// Freezes a moment for the screenshots.
-    func pose(_ phase: Phase, text: String = "", final: String? = nil, link: Utterance.Link = .live, seconds: Double = 7) {
+    func pose(_ phase: Phase, text: String = "", final: String? = nil, link: Utterance.Link = .live, secondsLeft: Int? = nil) {
         guard Demo.isOn else { return }
         live.reset()
         if !text.isEmpty { live.show(text) }
         if let final { live.finish(final) }
-        startedAt = Date().addingTimeInterval(-seconds)
+        self.secondsLeft = secondsLeft
         self.link = link
         self.phase = phase
     }
@@ -698,8 +696,6 @@ final class Dictation: ObservableObject {
 @MainActor
 final class LiveText: ObservableObject {
     @Published private(set) var words: [Word] = []
-    /// The words the clean-up has changed. They light up for a moment.
-    @Published private(set) var polished: Set<Int> = []
     @Published private(set) var isFinal = false
 
     private var tracker = WordTracker()
@@ -707,7 +703,6 @@ final class LiveText: ObservableObject {
     func reset() {
         tracker.reset()
         words = []
-        polished = []
         isFinal = false
     }
 
@@ -718,11 +713,7 @@ final class LiveText: ObservableObject {
     }
 
     func finish(_ text: String) {
-        let before = Dictionary(words.map { ($0.id, $0.text) }, uniquingKeysWith: { first, _ in first })
         tracker.update(to: text)
-        polished = Set(tracker.words.filter { before[$0.id] != $0.text }.map(\.id))
-        // Without a preview everything would be "changed".
-        if before.isEmpty { polished = [] }
         isFinal = true
         words = tracker.words
     }

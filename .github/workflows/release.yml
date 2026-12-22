@@ -1,23 +1,27 @@
 name: Release
 
-# Tag a commit and the finished app appears on the releases page:
+# Tag a commit and the finished apps appear on the releases page:
 #
 #     git tag v1.0.0 && git push --tags
 #
-# Signing is optional, and it buys two different things. Without a
-# certificate the app is ad-hoc signed: users click through one warning on
-# first launch (the release notes explain it), and — because an ad-hoc app is
-# identified by a hash of its contents — everyone who updates has to switch
-# Accessibility on again, since the new release is a different app to macOS.
+# Signing is optional, on both systems.
 #
-# Any certificate fixes the second problem, even a self-signed one exported
-# from tools/make-signing-cert.sh. A Developer ID plus notarisation fixes
-# both. Either way the secrets are the same:
+# Mac: without a certificate the app is ad-hoc signed. Users click through one
+# warning on first launch (the release notes explain it), and, because an
+# ad-hoc app is identified by a hash of its contents, everyone who updates has
+# to switch Accessibility on again. Any certificate fixes the second problem,
+# even a self-signed one exported from tools/make-signing-cert.sh. A Developer
+# ID plus notarisation fixes both. The secrets are the same:
 #
 #     MACOS_CERTIFICATE          base64 of a Developer ID .p12
 #     MACOS_CERTIFICATE_PASSWORD its password
 #     MACOS_IDENTITY             e.g. "Developer ID Application: Jane Doe (ABCDE12345)"
 #     NOTARY_APPLE_ID / NOTARY_TEAM_ID / NOTARY_PASSWORD  for notarytool
+#
+# Windows: without a certificate SmartScreen asks once before the first start.
+#
+#     WINDOWS_CERTIFICATE          base64 of a code signing .pfx
+#     WINDOWS_CERTIFICATE_PASSWORD its password
 
 on:
   push:
@@ -25,28 +29,40 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
-    runs-on: macos-latest
-    # `secrets` cannot be used in a step's `if`, but it can be used here —
-    # so the two optional stages are gated on plain strings.
-    env:
-      HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
-      HAS_NOTARY: ${{ secrets.NOTARY_APPLE_ID != '' }}
+  # Started by hand there is no tag. Then the VERSION file counts, and the
+  # release stays a draft until somebody has looked at it.
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.find.outputs.version }}
+      draft: ${{ steps.find.outputs.draft }}
     steps:
       - uses: actions/checkout@v4
-
-      # Started by hand there is no tag. Then the VERSION file counts, and the
-      # release stays a draft until somebody has looked at it.
-      - name: Find the version
+      - id: find
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then VERSION="${GITHUB_REF_NAME#v}"; DRAFT=; else VERSION="$(cat VERSION)"; DRAFT=--draft; fi
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version: $VERSION"; exit 1; }
-          echo "DRAFT=$DRAFT" >> "$GITHUB_ENV"
-          echo "$VERSION" > VERSION
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "draft=$DRAFT" >> "$GITHUB_OUTPUT"
+
+  mac:
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 45
+    # `secrets` cannot be used in a step's `if`, but it can be used here, so
+    # the two optional stages are gated on plain strings.
+    env:
+      HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
+      HAS_NOTARY: ${{ secrets.NOTARY_APPLE_ID != '' }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: echo "$VERSION" > VERSION
 
       - name: Run the self-tests
         run: ./tests/run-tests.sh
@@ -89,36 +105,121 @@ jobs:
               --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$PASSWORD" --wait
           xcrun stapler staple "dist/OpenWhisper.dmg"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: |
+            dist/OpenWhisper.dmg
+            dist/OpenWhisper.zip
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      HAS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - run: Set-Content VERSION $env:VERSION
+
+      - name: Run the self-tests
+        run: dotnet run --project windows/Tests/CoreTests/CoreTests.csproj -c Release -f net48
+
+      - name: Build the exe
+        run: |
+          ./windows/build.ps1 -Output "$env:RUNNER_TEMP/newer" -Version 99.0.0
+          ./windows/build.ps1 -Output dist
+
+      - name: Sign it
+        if: env.HAS_CERTIFICATE == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          $certificate = "$env:RUNNER_TEMP/certificate.pfx"
+          try {
+              [IO.File]::WriteAllBytes($certificate, [Convert]::FromBase64String($env:CERTIFICATE))
+              & $signtool.FullName sign /f $certificate /p $env:CERTIFICATE_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d OpenWhisper dist/OpenWhisper.exe
+              if ($LASTEXITCODE -ne 0) { throw 'The exe could not be signed.' }
+          }
+          finally { Remove-Item $certificate -ErrorAction SilentlyContinue }
+
+      - name: Ask Microsoft Defender
+        run: ./tests/windows/defender.ps1 -File dist/OpenWhisper.exe
+
+      - name: Install it the way people do
+        run: ./tests/windows/install.ps1 -App dist/OpenWhisper.exe -Newer "$env:RUNNER_TEMP/newer/OpenWhisper.exe" -Out "$env:RUNNER_TEMP/install"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/OpenWhisper.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [version, mac, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      DRAFT: ${{ needs.version.outputs.draft }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          cat > /tmp/notes.md <<'NOTES'
-          ## Install
+          ls -l dist
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Mac
 
-          1. Download [OpenWhisper.dmg](https://github.com/saschazesiger/OpenWhisper/releases/download/vVERSION/OpenWhisper.dmg).
-          2. Open it and drag OpenWhisper onto Applications.
-          3. Open OpenWhisper from your Applications folder.
+          1. Download [OpenWhisper.dmg](https://github.com/saschazesiger/OpenWhisper/releases/download/vVERSION/OpenWhisper.dmg), open it and drag OpenWhisper onto Applications.
+          2. Open OpenWhisper from your Applications folder.
+          3. macOS says it could not verify the app, because this build is not signed with a paid Apple certificate. Click **Done**, open **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. Once, and never again.
 
-          The first launch shows *"Apple could not verify OpenWhisper is free of
-          malware"*, because this build is not signed with a paid Apple certificate.
-          Click **Done**, open **System Settings → Privacy & Security**, scroll
-          down and press **Open Anyway**. Once, and never again.
-
-          Or paste one command into Terminal. It installs and starts the app
-          without that warning:
+          Or paste this into Terminal, without any warning:
 
           ```bash
           curl -fsSL https://raw.githubusercontent.com/saschazesiger/OpenWhisper/main/install.sh | bash
           ```
 
-          Requires macOS 13 or later, on Apple Silicon or Intel, and a LiteLLM
-          server with the extension from the `litellm` folder. The app explains
-          both and can write a complete server for Docker.
+          macOS 13 or newer, Apple Silicon or Intel.
+
+          ## Windows
+
+          1. Download [OpenWhisper.exe](https://github.com/saschazesiger/OpenWhisper/releases/download/vVERSION/OpenWhisper.exe) and open it. It installs itself, without administrator rights.
+          2. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**.
+
+          Or paste this into PowerShell, without any warning:
+
+          ```powershell
+          irm https://raw.githubusercontent.com/saschazesiger/OpenWhisper/main/install.ps1 | iex
+          ```
+
+          Windows 10 (version 1903) or newer, x64 or ARM.
+
+          ## Then
+
+          OpenWhisper asks for a Google Gemini key, which is free, or for the address of your own LiteLLM server. That is all.
           NOTES
-          sed -i '' "s/VERSION/$VERSION/g" /tmp/notes.md
+          sed -i "s/VERSION/$VERSION/g" "$RUNNER_TEMP/notes.md"
+          # Without quotes: outside of a draft there is no such argument.
           gh release create "v$VERSION" $DRAFT --target "$GITHUB_SHA" \
-              "dist/OpenWhisper.dmg" \
-              "dist/OpenWhisper.zip" \
+              dist/OpenWhisper.dmg dist/OpenWhisper.zip dist/OpenWhisper.exe \
               --title "OpenWhisper $VERSION" \
-              --notes-file /tmp/notes.md
+              --notes-file "$RUNNER_TEMP/notes.md"

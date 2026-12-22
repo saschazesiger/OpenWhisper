@@ -48,8 +48,13 @@ enum Log {
         let preferences = Preferences.shared
         let monitor = HotkeyMonitor.shared
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let server = ServerAddress(preferences.server)
-        let connection = server.map { "\($0.isEncrypted ? "https" : "http"), \($0.isLocal ? "local" : "internet")" } ?? "none"
+        let connection: String
+        switch preferences.target {
+        case .google?: connection = "Google, key stored"
+        case .server(let server, _)?:
+            connection = "LiteLLM, \(server.isEncrypted ? "https" : "http"), \(server.isLocal ? "local" : "internet"), key stored"
+        case nil: connection = preferences.usesServer ? "LiteLLM, address or key missing" : "Google, key missing"
+        }
         return """
         OpenWhisper \(version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
         Accessibility: \(Permissions.control)
@@ -57,7 +62,7 @@ enum Log {
         Microphone:    \(microphoneWord)
         Key:           \(preferences.hotkey.label), \(preferences.hotkeyPaused ? "paused" : monitor.isRunning ? "listening" : "NOT listening (\(monitor.lastError ?? "?"))")
         Tap timeouts:  \(monitor.listener.timeoutRecoveries)
-        Server:        \(connection), key \(preferences.apiKey.isEmpty ? "missing" : "stored"), checked: \(preferences.isVerified)
+        Connection:    \(connection), checked: \(preferences.isVerified)
         Language:      \(preferences.language.id.isEmpty ? "automatic" : preferences.language.id), \(preferences.verbatim ? "verbatim" : "smart"), \(preferences.vocabulary.count) words
         """
     }

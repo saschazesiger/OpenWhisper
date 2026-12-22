@@ -3,7 +3,8 @@ import Foundation
 import FoundationNetworking
 #endif
 
-// One WebSocket to Gemini, through LiteLLM. One session carries one dictation.
+// One WebSocket to Gemini, direct or through LiteLLM. One session carries one
+// dictation.
 //
 // Audio may be handed over before the connection stands. It is kept and sent
 // the moment Gemini is ready, so nobody has to wait for the network before
@@ -12,7 +13,7 @@ import FoundationNetworking
 enum LiveError: Error, Equatable {
     /// LiteLLM refused the key, or does not know the route.
     case refused(status: Int)
-    /// The relay or Gemini said no, with a reason.
+    /// Google said no, or the relay did, with a reason.
     case rejected(code: String, message: String)
     /// No connection: wrong address, server down, no network.
     case unreachable(String)
@@ -23,6 +24,10 @@ enum LiveError: Error, Equatable {
 
     /// Google's free quota is used up, for this minute or for today.
     static let quota = "gemini_quota"
+    /// Google does not want this key, or not for this.
+    static let refusedByGoogle = "gemini_refused"
+    /// Google does not answer, or has a problem of its own.
+    static let googleAway = "gemini_unreachable"
 
     /// For the log. The system's own words name the server, and the server's
     /// words may hold anything, so neither is written down.
@@ -40,7 +45,7 @@ enum LiveError: Error, Equatable {
     var isWorthRetrying: Bool {
         switch self {
         case .refused(let status): return status >= 500 || status == 429
-        case .rejected(let code, _): return code == "gemini_unreachable" || code == Self.quota
+        case .rejected(let code, _): return code == Self.googleAway || code == Self.quota
         case .unreachable, .dropped, .timeout: return true
         }
     }
@@ -55,22 +60,6 @@ final class LiveSession: @unchecked Sendable {
         case closed(LiveError)
     }
 
-    struct Target {
-        var server: ServerAddress
-        var key: String
-        /// Where the relay answers on the server. See litellm/openwhisper_live.py.
-        static let path = "/gemini/openwhisper/live?model=" + GeminiLive.model
-
-        var request: URLRequest {
-            var request = URLRequest(url: server.webSocketURL(Self.path))
-            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-            // For a WebSocket this is the longest silence, not the time to
-            // connect. That one is watched below.
-            request.timeoutInterval = 900
-            return request
-        }
-    }
-
     /// Reused for every dictation, so TLS can resume instead of starting over.
     private static let network: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -81,6 +70,7 @@ final class LiveSession: @unchecked Sendable {
 
     static let connectTimeout: TimeInterval = 8
 
+    private let target: Target
     private let queue: DispatchQueue
     private let socket: URLSessionWebSocketTask
     private let setup: String
@@ -92,6 +82,7 @@ final class LiveSession: @unchecked Sendable {
 
     /// Everything runs on `queue`, including `onEvent`.
     init(target: Target, setup: String, queue: DispatchQueue, onEvent: @escaping (Event) -> Void) {
+        self.target = target
         self.queue = queue
         self.setup = setup
         self.onEvent = onEvent
@@ -107,7 +98,7 @@ final class LiveSession: @unchecked Sendable {
             guard let self, !self.isReady else { return }
             // Through to the server, but no answer from Google behind it.
             let isThrough = (self.socket.response as? HTTPURLResponse)?.statusCode == 101
-            self.fail(isThrough ? .rejected(code: "gemini_unreachable", message: "No answer within \(Int(Self.connectTimeout)) s.") : .timeout)
+            self.fail(isThrough ? .rejected(code: LiveError.googleAway, message: "No answer within \(Int(Self.connectTimeout)) s.") : .timeout)
         }
     }
 
@@ -187,7 +178,7 @@ final class LiveSession: @unchecked Sendable {
             case .complete: onEvent(.complete)
             // Only a warning. The close that follows is what counts.
             case .goAway: break
-            case .failure(let code, let message): fail(.rejected(code: code, message: message))
+            case .failure(let code, let message): fail(target.failure(code: code, message: message))
             }
         }
     }
@@ -202,16 +193,11 @@ final class LiveSession: @unchecked Sendable {
 
     private func describe(_ error: Error) -> LiveError {
         if let status = (socket.response as? HTTPURLResponse)?.statusCode, status != 101, status >= 300 {
-            return .refused(status: status)
+            return target.refusal(status: status)
         }
-        let code = socket.closeCode
         let reason = socket.closeReason.map { String(decoding: $0, as: UTF8.self) } ?? ""
-        switch code {
-        case .policyViolation, .invalidFramePayloadData, .unsupportedData:
-            return .rejected(code: "gemini_refused", message: reason.isEmpty ? "Close code \(code.rawValue)" : reason)
-        default: break
-        }
-        let text = reason.isEmpty ? error.localizedDescription : reason
+        if let refusal = target.closing(code: socket.closeCode.rawValue, reason: reason) { return refusal }
+        let text = target.redacted(reason.isEmpty ? error.localizedDescription : reason)
         return isReady ? .dropped(text) : .unreachable(text)
     }
 }

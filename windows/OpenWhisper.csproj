@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    One OpenWhisper.exe of about a megabyte. .NET Framework 4.8 is part of
+    Windows 10 and 11, so nothing has to be installed first, and the same file
+    runs on x64 and ARM64. Builds on Linux and macOS too:
+
+        dotnet build windows/OpenWhisper.csproj -c Release
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <HighEntropyVA>true</HighEntropyVA>
+
+    <AssemblyName>OpenWhisper</AssemblyName>
+    <RootNamespace>OpenWhisper</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tests/**;bin/**;obj/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- One file. No OpenWhisper.exe.config next to it, no symbols. -->
+  <PropertyGroup>
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>false</GenerateBindingRedirectsOutputType>
+    <DebugType>embedded</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildThisFileDirectory)=windows/</PathMap>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <!-- What the file properties, SmartScreen and the task manager show. -->
+  <PropertyGroup>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../VERSION').Trim())</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>OpenWhisper</Product>
+    <AssemblyTitle>OpenWhisper</AssemblyTitle>
+    <Description>Hold a key, speak, let go: the text appears where the cursor is.</Description>
+    <Company>Sascha Zesiger</Company>
+    <Authors>Sascha Zesiger</Authors>
+    <Copyright>Copyright © Sascha Zesiger. MIT licence.</Copyright>
+    <NeutralLanguage>en</NeutralLanguage>
+    <ApplicationIcon>../assets/AppIcon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Only the reference assemblies, for machines without Visual Studio. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Net.Http" />
+    <EmbeddedResource Include="../assets/AppIcon.ico" LogicalName="AppIcon.ico" Link="assets/AppIcon.ico" />
+    <EmbeddedResource Include="../assets/tray-light.ico" LogicalName="tray-light.ico" Link="assets/tray-light.ico" />
+    <EmbeddedResource Include="../assets/tray-dark.ico" LogicalName="tray-dark.ico" Link="assets/tray-dark.ico" />
+  </ItemGroup>
+
+</Project>

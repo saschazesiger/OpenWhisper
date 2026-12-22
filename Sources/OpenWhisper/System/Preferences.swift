@@ -4,20 +4,24 @@ import SwiftUI
 
 // ---------------------------------------------------------------- Keychain
 
-/// The key for LiteLLM is the one secret this app holds, so it lives in the
-/// login keychain and never in UserDefaults or in a log.
+/// The keys are the only secrets this app holds, so they live in the login
+/// keychain and never in UserDefaults or in a log.
 enum Keychain {
-    private static let service = "OpenWhisper"
-    private static let account = "litellm-api-key"
-
-    private static var item: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
+    enum Account: String {
+        case google = "gemini-api-key"
+        case server = "litellm-api-key"
     }
 
-    static func readKey() -> String? {
-        var query = item
+    private static let service = "OpenWhisper"
+
+    private static func item(_ account: Account) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account.rawValue]
+    }
+
+    static func read(_ account: Account) -> String? {
+        var query = item(account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
@@ -28,7 +32,8 @@ enum Keychain {
     }
 
     @discardableResult
-    static func writeKey(_ key: String) -> Bool {
+    static func write(_ key: String, _ account: Account) -> Bool {
+        let item = item(account)
         guard !key.isEmpty else {
             SecItemDelete(item as CFDictionary)
             return true
@@ -54,13 +59,25 @@ final class Preferences: ObservableObject {
 
     private let defaults = UserDefaults.standard
 
+    /// Started by a test or for the screenshots. Such a copy brings its own
+    /// connection, and nothing of it may reach the real settings.
+    nonisolated static let isTrial: Bool = {
+        let environment = ProcessInfo.processInfo.environment
+        return Demo.isOn || environment["OPENWHISPER_SERVER"] != nil || environment["OPENWHISPER_GOOGLE_KEY"] != nil
+    }()
+
     // ---- Connection
 
+    /// Through a LiteLLM server of one's own instead of straight to Google.
+    @Published var usesServer: Bool { didSet { save(usesServer, "usesServer") } }
+    @Published var googleKey: String {
+        didSet { if !Self.isTrial, googleKey != oldValue { Keychain.write(googleKey, .google) } }
+    }
     @Published var server: String { didSet { save(server, "server") } }
     @Published var apiKey: String {
-        didSet { if !Demo.isOn, apiKey != oldValue { Keychain.writeKey(apiKey) } }
+        didSet { if !Self.isTrial, apiKey != oldValue { Keychain.write(apiKey, .server) } }
     }
-    /// The address and key that last passed the whole check.
+    /// The connection that is stored has passed the check.
     @Published var isVerified: Bool { didSet { save(isVerified, "verified") } }
 
     // ---- Dictation
@@ -87,7 +104,6 @@ final class Preferences: ObservableObject {
     // ---- Result
 
     @Published var autoPaste: Bool { didSet { save(autoPaste, "autoPaste") } }
-    @Published var restoreClipboard: Bool { didSet { save(restoreClipboard, "restoreClipboard2") } }
     @Published var keepHistory: Bool { didSet { save(keepHistory, "keepHistory") } }
 
     // ---- Appearance
@@ -99,19 +115,33 @@ final class Preferences: ObservableObject {
 
     @Published var setupDone: Bool { didSet { save(setupDone, "setupDone") } }
 
-    var hasConnection: Bool { ServerAddress(server) != nil && !apiKey.isEmpty }
+    var hasConnection: Bool { target != nil }
 
-    var target: LiveSession.Target? {
+    /// Where dictations go. Nil until there is a key.
+    var target: Target? {
+        guard usesServer else { return googleKey.isEmpty ? nil : .google(key: googleKey) }
         guard let server = ServerAddress(server), !apiKey.isEmpty else { return nil }
-        return .init(server: server, key: apiKey)
+        return .server(server, key: apiKey)
+    }
+
+    /// The key that is not in use right now. Fetched only when somebody looks
+    /// at it: after an update macOS may ask before it hands a key out, and
+    /// once is enough.
+    func storedKey(_ account: Keychain.Account) -> String {
+        let known = account == .google ? googleKey : apiKey
+        return known.isEmpty && !Self.isTrial ? Keychain.read(account) ?? "" : known
     }
 
     private init() {
         defaults.register(defaults: [
-            "autoPaste": true, "restoreClipboard2": true, "playSounds": true,
+            "autoPaste": true, "playSounds": true,
             "keepHistory": true, "showIdleBar": true, "showCard": true,
         ])
-        server = defaults.string(forKey: "server") ?? ""
+        let address = defaults.string(forKey: "server") ?? ""
+        // Before version 2.1 there was only the server.
+        let isServer = defaults.object(forKey: "usesServer") as? Bool ?? !address.isEmpty
+        server = address
+        usesServer = isServer
         isVerified = defaults.bool(forKey: "verified")
         hotkeyPaused = defaults.bool(forKey: "hotkeyPaused")
         // Version 1 kept three things under other names.
@@ -120,7 +150,6 @@ final class Preferences: ObservableObject {
         vocabulary = defaults.stringArray(forKey: "vocabulary") ?? []
         microphone = defaults.string(forKey: "microphone") ?? ""
         autoPaste = defaults.bool(forKey: "autoPaste")
-        restoreClipboard = defaults.bool(forKey: "restoreClipboard2")
         keepHistory = defaults.bool(forKey: "keepHistory")
         showIdleBar = defaults.object(forKey: "showIndicator") as? Bool == false && !Self.isStored("showIdleBar")
             ? false : defaults.bool(forKey: "showIdleBar")
@@ -143,13 +172,18 @@ final class Preferences: ObservableObject {
         } else {
             hotkey = .rightCommand
         }
-        apiKey = Demo.isOn ? "" : (Keychain.readKey() ?? "")
+        googleKey = isServer || Self.isTrial ? "" : Keychain.read(.google) ?? ""
+        apiKey = !isServer || Self.isTrial ? "" : Keychain.read(.server) ?? ""
 
         // The end-to-end test in CI starts the real app without a user.
         let environment = ProcessInfo.processInfo.environment
         if let address = environment["OPENWHISPER_SERVER"], let key = environment["OPENWHISPER_KEY"] {
+            usesServer = true
             server = address
             apiKey = key
+        } else if let key = environment["OPENWHISPER_GOOGLE_KEY"] {
+            usesServer = false
+            googleKey = key
         }
         if Demo.isOn { Demo.prepare(self) }
     }
@@ -160,7 +194,7 @@ final class Preferences: ObservableObject {
     }
 
     private func save(_ value: Any, _ key: String) {
-        guard !Demo.isOn else { return }
+        guard !Self.isTrial else { return }
         defaults.set(value, forKey: key)
     }
 }

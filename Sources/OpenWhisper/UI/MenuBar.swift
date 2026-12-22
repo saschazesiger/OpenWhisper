@@ -73,13 +73,13 @@ final class MenuBar: NSObject, NSMenuDelegate {
         let language = NSMenuItem(title: tr("Language", "Sprache"), action: nil, keyEquivalent: "")
         language.submenu = languages
         menu.addItem(language)
-        add(menu, tr("Word for word", "Wörtlich"), #selector(toggleVerbatim)).state = preferences.verbatim ? .on : .off
+        add(menu, tr("Remove filler words", "Füllwörter entfernen"), #selector(toggleVerbatim)).state = preferences.verbatim ? .off : .on
         add(menu, tr("Always show the bar", "Leiste immer zeigen"), #selector(toggleBar)).state = preferences.showIdleBar ? .on : .off
         add(menu, tr("Pause the key", "Taste pausieren"), #selector(togglePause)).state = preferences.hotkeyPaused ? .on : .off
 
         menu.addItem(.separator())
-        for section in [AppSection.home, .settings] {
-            add(menu, section == .home ? tr("Open OpenWhisper", "OpenWhisper öffnen") : tr("Settings …", "Einstellungen …"),
+        for section in [AppSection.history, .settings] {
+            add(menu, section == .history ? tr("Open OpenWhisper", "OpenWhisper öffnen") : tr("Settings …", "Einstellungen …"),
                 #selector(openSection(_:))).representedObject = section.rawValue
         }
         menu.addItem(.separator())
@@ -99,7 +99,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { Dictation.shared.toggle() }
     }
     @objc private func copyLast() { Inserter.copy(Dictation.shared.lastText) }
-    @objc private func openSetup() { MainWindow.shared.startSetup() }
+    @objc private func openSetup() { MainWindow.shared.connect() }
     @objc private func toggleVerbatim() { Preferences.shared.verbatim.toggle() }
     @objc private func toggleBar() { Preferences.shared.showIdleBar.toggle() }
     @objc private func togglePause() { Preferences.shared.hotkeyPaused.toggle() }
@@ -108,6 +108,6 @@ final class MenuBar: NSObject, NSMenuDelegate {
         Preferences.shared.language = SpokenLanguage.find(sender.representedObject as? String ?? "")
     }
     @objc private func openSection(_ sender: NSMenuItem) {
-        MainWindow.shared.open((sender.representedObject as? String).flatMap(AppSection.init))
+        MainWindow.shared.open((sender.representedObject as? String).flatMap { AppSection(rawValue: $0) })
     }
 }

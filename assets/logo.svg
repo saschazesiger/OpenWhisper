@@ -1,39 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"
-     role="img" aria-label="OpenWhisper">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="OpenWhisper">
   <title>OpenWhisper</title>
-  <desc>Five rounded bars forming a waveform on a deep indigo tile.</desc>
-
-  <defs>
-    <!-- Tile: indigo into night blue. -->
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0"    stop-color="#3730a3"/>
-      <stop offset="0.55" stop-color="#1e1b4b"/>
-      <stop offset="1"    stop-color="#0b1120"/>
-    </linearGradient>
-
-    <!-- The middle bar is the only colour in the mark. -->
-    <linearGradient id="peak" x1="0" y1="0" x2="0.3" y2="1">
-      <stop offset="0" stop-color="#c4b5fd"/>
-      <stop offset="1" stop-color="#38bdf8"/>
-    </linearGradient>
-
-    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-
-  <rect width="512" height="512" rx="114" fill="url(#tile)"/>
-  <rect width="512" height="512" rx="114" fill="url(#sheen)"/>
-
-  <!-- A waveform, drawn as five capsules. Nothing else: at 16 px a
-       microphone with a stand turns to mush, five bars do not. The outer
-       bars fade so the shape reads as sound trailing off. -->
-  <g fill="#f8fafc">
-    <rect x="120" y="206" width="40" height="100" rx="20" opacity="0.5"/>
-    <rect x="178" y="166" width="40" height="180" rx="20" opacity="0.75"/>
-    <rect x="294" y="166" width="40" height="180" rx="20" opacity="0.75"/>
-    <rect x="352" y="206" width="40" height="100" rx="20" opacity="0.5"/>
+  <rect width="512" height="512" rx="114" fill="#18181b"/>
+  <g fill="#fff">
+    <rect x="120" y="206" width="40" height="100" rx="20"/>
+    <rect x="178" y="166" width="40" height="180" rx="20"/>
+    <rect x="236" y="130" width="40" height="252" rx="20"/>
+    <rect x="294" y="166" width="40" height="180" rx="20"/>
+    <rect x="352" y="206" width="40" height="100" rx="20"/>
   </g>
-  <rect x="236" y="130" width="40" height="252" rx="20" fill="url(#peak)"/>
 </svg>

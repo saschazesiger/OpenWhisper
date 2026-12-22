@@ -3,11 +3,12 @@ import Foundation
 import FoundationNetworking
 #endif
 
-// Tests the whole way from this Mac to Gemini, one step after the other.
+// Tests the whole way from this Mac to Gemini.
 //
-// "It does not work" has five different causes with five different cures.
-// The check walks along the way and stops at the first step that fails, so
-// the page can say what to do about exactly that one.
+// With a key from Google that is one step: open a session and see. With a
+// LiteLLM server in between, "it does not work" has five different causes
+// with five different cures. The check walks along the way and stops at the
+// first step that fails, so the form can say what to do about exactly that one.
 
 enum ConnectionStep: Int, CaseIterable, Comparable {
     case server, key, relay, gemini, live
@@ -61,9 +62,26 @@ enum ConnectionCheck {
         case failure(ConnectionProblem)
     }
 
-    /// `reached` is called on the way, once for every step that is fine.
-    /// The address comes back too: a server that insists on https is asked
-    /// that way from then on.
+    /// `reached` is called on the way, once for every step that is fine. To
+    /// Google there is only the last one.
+    static func run(_ target: Target,
+                    reached: @escaping @Sendable (ConnectionStep) -> Void) async -> (result: Result, server: ServerAddress?) {
+        if case .server(let server, let key) = target {
+            return await run(address: server.text, key: key, reached: reached)
+        }
+        do {
+            let time = try await checkLive(target)
+            reached(.live)
+            return (.success(milliseconds: time), nil)
+        } catch let problem as Problem {
+            return (.failure(problem.what), nil)
+        } catch {
+            return (.failure(.liveFailed(detail: target.redacted(error.localizedDescription))), nil)
+        }
+    }
+
+    /// The same for a server, with the address as it was typed. It comes back
+    /// too: a server that insists on https is asked that way from then on.
     static func run(address: String, key: String,
                     reached: @escaping @Sendable (ConnectionStep) -> Void) async -> (result: Result, server: ServerAddress?) {
         guard let typed = ServerAddress(address) else { return (.failure(.badAddress), nil) }
@@ -72,7 +90,7 @@ enum ConnectionCheck {
             server = try await findLiteLLM(typed)
             reached(.server)
             try await checkRelay(server: server, key: key, reached: reached)
-            let time = try await checkLive(server: server, key: key)
+            let time = try await checkLive(.server(server, key: key))
             reached(.gemini)
             reached(.live)
             return (.success(milliseconds: time), server)
@@ -89,26 +107,6 @@ enum ConnectionCheck {
             try await checkRelay(server: findLiteLLM(server), key: key, reached: { _ in })
             return nil
         } catch { return (error as? Problem)?.what }
-    }
-
-    /// With the master key: makes a key that can dictate and nothing else.
-    static func makeLimitedKey(server: ServerAddress, master: String) async -> String? {
-        var request = URLRequest(url: server.url("/key/generate"))
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(master)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let wish: [String: Any] = [
-            "key_alias": "openwhisper-" + UUID().uuidString.prefix(6).lowercased(),
-            "models": [GeminiLive.model], "allowed_routes": [healthPath, livePath],
-        ]
-        request.httpBody = try? JSONSerialization.data(withJSONObject: wish)
-        guard let (data, response) = try? await network.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let key = answer["key"] as? String, key.hasPrefix("sk-"), key != master else { return nil }
-        // Only a key that really works may replace the one that does.
-        guard let (status, _, _) = try? await get(server.url(healthPath), key: key), status == 200 else { return nil }
-        return key
     }
 
     private struct Problem: Error { let what: ConnectionProblem }
@@ -218,7 +216,7 @@ enum ConnectionCheck {
 
     /// Opens a real session and waits until Gemini is ready to listen.
     /// Returns how long that took, in milliseconds.
-    private static func checkLive(server: ServerAddress, key: String) async throws -> Int {
+    private static func checkLive(_ target: Target) async throws -> Int {
         let queue = DispatchQueue(label: "openwhisper.check")
         let started = DispatchTime.now()
         let holder = Holder()
@@ -226,7 +224,7 @@ enum ConnectionCheck {
             queue.async {
                 let once = Once(continuation)
                 let session = LiveSession(
-                    target: .init(server: server, key: key),
+                    target: target,
                     setup: GeminiLive.setup(mode: .smart, languages: [], vocabulary: []),
                     queue: queue
                 ) { event in
@@ -245,10 +243,10 @@ enum ConnectionCheck {
         let time = Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000) - 350
         queue.async { holder.session?.close() }
         guard let failure else { return max(1, time) }
-        throw Problem(what: problem(from: failure))
+        throw Problem(what: problem(from: failure, of: target))
     }
 
-    private static func problem(from error: LiveError) -> ConnectionProblem {
+    private static func problem(from error: LiveError, of target: Target) -> ConnectionProblem {
         switch error {
         // The key was fine a moment ago, so this is about the model.
         case .refused(let status) where status == 401 || status == 403:
@@ -259,11 +257,16 @@ enum ConnectionCheck {
             switch code {
             case "gemini_key_missing": return .geminiKeyMissing
             case LiveError.quota: return .geminiQuota
-            case "gemini_unreachable": return .geminiUnreachable(detail: message)
-            case "gemini_refused": return .geminiKeyRefused(detail: message)
+            case LiveError.googleAway: return .geminiUnreachable(detail: message)
+            case LiveError.refusedByGoogle: return .geminiKeyRefused(detail: message)
             default: return .liveFailed(detail: message)
             }
-        case .unreachable, .timeout:
+        case .unreachable(let detail):
+            // To Google nothing came before this, so it is the network.
+            if case .google = target { return .noAnswer(detail: detail) }
+            return .noWebSocket(status: nil)
+        case .timeout:
+            if case .google = target { return .noAnswer(detail: "") }
             return .noWebSocket(status: nil)
         case .dropped(let detail):
             return .liveFailed(detail: detail)

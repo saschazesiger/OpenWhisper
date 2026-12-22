@@ -2,7 +2,7 @@ import AppKit
 
 // Uses the finished app the way a person does: presses the key, clicks the
 // bar, and looks at what arrives in a text field. Started by tests/e2e.sh,
-// which provides the app, the server and a voice.
+// which provides the app, a stand-in for Google and a voice.
 
 @main
 enum EndToEnd {

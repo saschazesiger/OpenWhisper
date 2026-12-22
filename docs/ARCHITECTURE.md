@@ -1,14 +1,28 @@
-# How the app is built
+# How the apps are built
 
-Swift, AppKit and SwiftUI, compiled by one call of `swiftc` in `build.sh`. No packages, no Xcode
-project.
+Two native apps with the same structure and the same names, so that a change in one is easy to carry over
+to the other.
+
+| | Mac | Windows |
+|---|---|---|
+| Language | Swift, AppKit and SwiftUI | C#, WPF, .NET Framework 4.8 |
+| Built by | one call of `swiftc` in `build.sh` | `windows/build.ps1`, or `dotnet build` on any system |
+| Packages | none | none |
+| Result | a universal app | one exe of about a megabyte, for x64 and ARM64 |
+
+.NET Framework 4.8 is part of Windows. That is why the exe is small and needs nothing else.
 
 ```
-Core/      Foundation only: protocol, text, gestures. Compiled and tested on Linux too.
-System/    macOS: key, microphone, clipboard, files, permissions.
-UI/        the bar, the card, the window.
-../litellm the other end of the line.
+Sources/OpenWhisper/   the Mac app
+windows/               the Windows app
+  Core/      protocol, text, gestures. No user interface, tested on Linux too.
+  System/    key, microphone, clipboard, files, permissions.
+  UI/        the bar, the card, the window.
+litellm/     the extension for a server of one's own
 ```
+
+The app talks to Gemini directly, with a Google key, or through LiteLLM. The messages are the same: the
+extension passes them on unchanged. `LiveSession` is the only place that knows the difference.
 
 ## One dictation
 
@@ -19,8 +33,8 @@ UI/        the bar, the card, the window.
    `WordTracker` finds out which words are the same as before, so that only new ones move.
 3. **Key up.** The last samples and `activityEnd` go out. Gemini sends the final text in its SMART
    mode: without fillers, with punctuation. This is why there is no second language model.
-4. **Insert.** `Inserter` puts the text on the clipboard, presses Command-V and brings the old
-   content back.
+4. **Insert.** `Inserter` puts the text on the clipboard, presses Command-V or Ctrl+V and brings the
+   old content back.
 
 ## When something goes wrong
 
@@ -30,15 +44,14 @@ UI/        the bar, the card, the window.
   until it follows a sentence that was meant to be written down. `Plausibility` compares the result
   with the preview, word by word. If a stretch, the end or a command is missing, the recording is sent once
   more in the VERBATIM mode, and that wording is used.
-- **Nothing helps.** The recording is saved, and the home page offers to send it again.
+- **Nothing helps.** The recording is saved, and the history offers to send it again.
 
 ## The bar
 
-Two windows (`UI/Stage.swift`). The large one only draws and lets every click through. A small
-invisible one lies exactly over the buttons. Animations may therefore be as large as they like without
-stealing a click.
+Two windows (`UI/Stage`). One only draws and lets every click through. The other lies exactly over the
+buttons. The card may therefore cover other apps without stealing a click.
 
-Everything that moves constantly exists only during a dictation. Idle, nothing is drawn at all.
+The waveform is drawn only during a dictation. Idle, nothing is drawn at all.
 
 ## Trying it without Google
 
@@ -47,7 +60,21 @@ Everything that moves constantly exists only during a dictation. Idle, nothing i
 | Variable | |
 |---|---|
 | `OPENWHISPER_DEMO=1` | Made-up data, nothing is saved. For screenshots. |
-| `OPENWHISPER_SERVER`, `OPENWHISPER_KEY` | This server instead of the saved one |
+| `OPENWHISPER_SERVER`, `OPENWHISPER_KEY` | This LiteLLM server instead of the saved connection |
+| `OPENWHISPER_GOOGLE_KEY` | This Google key instead of the saved connection |
+| `OPENWHISPER_GEMINI_BASE` | Another address instead of Google's, such as `ws://127.0.0.1:9911` |
 | `OPENWHISPER_DATA` | Another folder for history and log |
 | `OPENWHISPER_LANG=en\|de` | Language of the interface |
 | `OPENWHISPER_MOTION=1` | Animations even with "Reduce motion" |
+
+## Tests
+
+```bash
+./tests/run-tests.sh     # logic, and on a Mac everything that needs AppKit
+./tests/network.sh       # the network code against a real LiteLLM and directly, with faults
+python litellm/test_relay.py
+./tools/make-shots.sh    # photographs every view
+```
+
+GitHub runs these for every change, and the same for Windows. On both systems a computer voice also speaks
+into the finished app, and the sentence has to arrive in a text field. Google is played by a stand-in there.

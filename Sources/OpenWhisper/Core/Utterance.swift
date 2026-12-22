@@ -9,7 +9,7 @@ import Foundation
 
 final class Utterance: @unchecked Sendable {
     struct Settings {
-        var target: LiveSession.Target
+        var target: Target
         var mode: GeminiLive.Mode
         var languages: [String]
         var vocabulary: [String]

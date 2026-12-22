@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 // Made-up data for the screenshots. `tools/shots.swift` renders the real
@@ -7,9 +6,6 @@ import Foundation
 
 enum Demo {
     static let isOn = ProcessInfo.processInfo.environment["OPENWHISPER_DEMO"] == "1"
-
-    /// The tools have no bundle, so the icon comes from the repository.
-    static var icon: NSImage? { isOn ? NSImage(contentsOfFile: "assets/AppIcon.icns") : nil }
 
     static let spoken = tr(
         "could you move the meeting with Sandra from Tuesday no Wednesday to two in the afternoon and tell her the budget is approved",
@@ -20,12 +16,14 @@ enum Demo {
 
     @MainActor
     static func prepare(_ preferences: Preferences) {
+        preferences.usesServer = false
+        preferences.googleKey = "demo-not-a-real-key"
         preferences.server = "https://litellm.example.com"
         preferences.apiKey = "sk-demo-not-a-real-key"
         preferences.isVerified = true
         preferences.hotkey = .rightCommand
         preferences.language = SpokenLanguage.find(Interface.isGerman ? "de-DE" : "en-US")
-        preferences.vocabulary = ["OpenWhisper", "LiteLLM", "Kubernetes", "Sandra Aebischer", "Q3-Budget"]
+        preferences.vocabulary = ["Sandra Aebischer", "Kubernetes", "Q3-Budget"]
     }
 
     static var entries: [Entry] {

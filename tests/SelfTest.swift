@@ -146,14 +146,30 @@ enum SelfTest {
     static func preferences() {
         section("Preferences")
         let preferences = Preferences.shared
-        check(preferences.hasConnection && preferences.target != nil, "demo connection is complete")
+        check(preferences.target == .google(key: "demo-not-a-real-key") && preferences.hasConnection, "straight to Google with a key")
+        preferences.googleKey = ""
+        check(!preferences.hasConnection && preferences.target == nil, "without one there is no connection")
+        preferences.googleKey = "demo-not-a-real-key"
+
+        preferences.usesServer = true
+        check(preferences.target == .server(ServerAddress("https://litellm.example.com")!, key: "sk-demo-not-a-real-key"), "or through a server")
         preferences.server = "nonsense address"
         check(!preferences.hasConnection && preferences.target == nil, "a broken address is no connection")
         preferences.server = "https://litellm.example.com"
-        let request = preferences.target!.request
-        check(request.url?.absoluteString == "wss://litellm.example.com/gemini/openwhisper/live?model=gemini-transcribe-live-1",
-              "the live address", request.url?.absoluteString ?? "")
-        check(request.value(forHTTPHeaderField: "Authorization") == "Bearer sk-demo-not-a-real-key", "the key is sent along")
+
+        let form = ConnectionModel.shared
+        form.load()
+        check(form.usesServer && form.server == preferences.server && form.isConnected, "the form opens with what is in use")
+        form.edit(server: "https://other.example.com")
+        check(!form.isConnected && preferences.server == "https://litellm.example.com" && preferences.isVerified, "typing changes the form only")
+        form.edit(server: "https://litellm.example.com")
+        check(form.isConnected, "and going back is no change")
+        form.use(server: false)
+        check(!form.isConnected && form.googleKey == "demo-not-a-real-key" && preferences.usesServer, "nor does looking at the other way")
+        form.edit(googleKey: "short")
+        check(form.state == .untested && form.canCheck, "a key can be checked")
+        preferences.usesServer = false
+        check(!Log.snapshot().contains("not-a-real-key") && !Log.snapshot().contains("example.com"), "the diagnostics hold no key and no address")
     }
 
     // ------------------------------------------------------------ drawing
@@ -167,7 +183,6 @@ enum SelfTest {
         live.finish("Kannst du das Meeting auf 14 Uhr?")
         check(live.isFinal && live.words.count == 7, "the final text replaces the preview")
         check(live.words[3].id == before["meeting"], "known words stay")
-        check(live.polished.contains(live.words[5].id) && !live.polished.contains(live.words[2].id), "changed words light up, others not")
         live.show("late preview")
         check(live.words.count == 7, "a late preview changes nothing")
         live.reset()
@@ -184,8 +199,14 @@ enum SelfTest {
             .notSetUp, .microphoneNotAllowed, .microphoneAsked, .noMicrophone, .microphoneFailed("x"), .microphoneMuted,
             .keyRefused, .relayMissing, .offline, .gemini("x"), .googleAway, .quota, .noText, .server(500),
         ]
-        check(failures.allSatisfy { !FailureText($0).title.isEmpty && !FailureText($0).detail.isEmpty && !FailureText($0).button.isEmpty },
-              "every failure says what to do")
+        for usesServer in [false, true] {
+            let texts = failures.map { FailureText($0, usesServer: usesServer) }
+            check(texts.allSatisfy { !$0.title.isEmpty && !$0.detail.isEmpty && !$0.button.isEmpty },
+                  "every failure says what to do", usesServer ? "server" : "Google")
+        }
+        let google: [Dictation.Failure] = [.notSetUp, .offline, .gemini("x"), .googleAway, .quota, .noText]
+        check(google.allSatisfy { !(FailureText($0, usesServer: false).title + FailureText($0, usesServer: false).detail).contains("LiteLLM") },
+              "without a server nobody hears about LiteLLM")
         check(Dictation.failure(from: LiveError.refused(status: 403)) == .keyRefused, "403 is about the key")
         check(Dictation.failure(from: LiveError.refused(status: 404)) == .relayMissing, "404 is about the extension")
         check(Dictation.failure(from: LiveError.rejected(code: "gemini_quota", message: "x")) == .quota, "a used-up quota has its own words")
@@ -196,8 +217,9 @@ enum SelfTest {
         check(!Inserter.Field(isKnown: true, before: "(").needsSpace(before: "Hallo"), "not after a bracket")
         check(!Inserter.Field(isKnown: true, before: "a").needsSpace(before: ", und"), "not before a comma")
         check(!Inserter.Field().needsSpace(before: "Hallo"), "not without knowing")
-        for name in ["openwhisper_live.py", "config.yaml", "docker-compose.yml"] {
-            check(ConnectionModel.resource(name) != nil, "\(name) is there to hand out")
-        }
+        let problems: [ConnectionProblem] = [.noAnswer(detail: ""), .geminiKeyRefused(detail: "x"), .geminiUnreachable(detail: "x"), .geminiQuota,
+                                             .liveFailed(detail: "x")]
+        check(problems.allSatisfy { !(ProblemText($0, usesServer: false).title + ProblemText($0, usesServer: false).detail).contains("LiteLLM") },
+              "nor in the connection form")
     }
 }
