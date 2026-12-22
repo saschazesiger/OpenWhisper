@@ -1,15 +1,8 @@
 import AppKit
 import SwiftUI
 
-// Renders the pictures used in the README and in docs/.
-//
-// It builds the real windows with the fixtures from Demo.swift and copies
-// the view hierarchy into a bitmap. No screen recording permission, no
-// hand-cropping, and the shots can be regenerated after any UI change:
-//
-//     ./tools/make-shots.sh
-//
-// The app runs in light appearance only, so there is one picture per view.
+// Draws the real windows with the data from Demo.swift into pictures. No
+// screen recording, no cropping by hand. See tools/make-shots.sh.
 
 @main
 enum Shots {
@@ -22,184 +15,118 @@ enum Shots {
     }
 }
 
-private struct Shot {
-    var name: String
-    var size: NSSize
-    var view: AnyView
-    /// Window frame with title bar, or just the content.
-    var chrome = true
-    /// The badge is drawn dark on purpose; every window is light.
-    var appearance: NSAppearance.Name = .aqua
-}
-
 @MainActor
 final class ShotsDelegate: NSObject, NSApplicationDelegate {
-    private let output = URL(fileURLWithPath: CommandLine.arguments.count > 1
-                             ? CommandLine.arguments[1]
-                             : "docs/screenshots")
+    private let output = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "docs/screenshots")
+    private let only = ProcessInfo.processInfo.environment["SHOTS_ONLY"]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        Task { await run() }
+        Task { await run(); NSApp.terminate(nil) }
     }
 
     private func run() async {
-        await ModelCatalog.shared.loadIfNeeded()
-        await AccountStatus.shared.refresh()
+        let navigation = Navigation.shared
+        let connection = ConnectionModel.shared
+        let window = NSSize(width: 920, height: 660)
 
-        let selection = SectionSelection()
-        let setup = SetupState()
-
-        let window = NSSize(width: 940, height: 640)
-
-        for (name, section) in [("overview", AppSection.overview), ("history", .history),
-                                ("rewrite", .rewrite), ("openrouter", .openrouter),
-                                ("settings", .settings), ("help", .help)] {
-            selection.current = section
-            setup.active = false
-            await capture(Shot(name: name, size: window,
-                               view: AnyView(environment(ShotRoot()
-                                   .environmentObject(selection)
-                                   .environmentObject(setup)))))
-        }
-
-        for (name, step) in [("setup-welcome", SetupState.Step.welcome),
-                             ("setup-model", .model),
-                             ("setup-permissions", .permissions)] {
-            setup.active = true
-            setup.step = step
-            await capture(Shot(name: name, size: window,
-                               view: AnyView(environment(RootView()
-                                   .environmentObject(selection)
-                                   .environmentObject(setup)))))
-        }
-
-        await capture(Shot(name: "indicator", size: NSSize(width: 400, height: 240),
-                           view: AnyView(IndicatorBackdrop()),
-                           chrome: false, appearance: .darkAqua))
-
-        NSApp.terminate(nil)
-    }
-
-    private func environment<V: View>(_ view: V) -> some View {
-        view
-            .environmentObject(Preferences.shared)
-            .environmentObject(Dictation.shared)
-            .environmentObject(History.shared)
-            .environmentObject(ModelCatalog.shared)
-            .environmentObject(AccountStatus.shared)
-            .environmentObject(SystemStatus.shared)
-    }
-
-    // ------------------------------------------------------------ capture
-
-    private func capture(_ shot: Shot) async {
-        do {
-            let window = NSWindow(
-                contentRect: NSRect(origin: .zero, size: shot.size),
-                // Always a real window: a borderless one cannot become key,
-                // and controls in a window that is not key are drawn in
-                // their grey inactive state. `chrome` only decides whether
-                // the title bar ends up in the picture.
-                styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                backing: .buffered, defer: false)
-            window.title = "OpenWhisper"
-            window.appearance = NSAppearance(named: shot.appearance)
-            window.contentView = NSHostingView(rootView: shot.view)
-            // Placed far off any screen: the window has to be on screen for
-            // AppKit to lay it out, but nobody needs to watch it happen.
-            window.setFrameOrigin(NSPoint(x: -6000, y: -6000))
-            // Key and active, so buttons and the sidebar selection are drawn
-            // in their normal colours rather than the greyed-out inactive
-            // ones. The window is far off screen, so nothing is visible.
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
-            window.layoutIfNeeded()
-
-            // SwiftUI settles asynchronously — lists, async images, the
-            // model list. A beat here is the difference between a finished
-            // page and a half-drawn one.
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
-            window.displayIfNeeded()
-
-            guard let view = (shot.chrome ? window.contentView?.superview : window.contentView)
-                    ?? window.contentView,
-                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-            else { return }
-            view.cacheDisplay(in: view.bounds, to: rep)
-
-            if let data = rep.representation(using: .png, properties: [:]) {
-                let url = output.appendingPathComponent("\(shot.name).png")
-                try? data.write(to: url)
-                print("wrote \(url.lastPathComponent) \(rep.pixelsWide)x\(rep.pixelsHigh)")
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            navigation.isSettingUp = false
+            for section in AppSection.allCases {
+                navigation.section = section
+                if section == .connection {
+                    connection.reached = Set(ConnectionStep.allCases)
+                    connection.state = .success(milliseconds: 184)
+                }
+                await capture(section.rawValue + suffix, window, dark: dark, AnyView(RootView().withModels()))
             }
-            window.orderOut(nil)
+            navigation.section = .connection
+            connection.reached = [.server, .key]
+            connection.state = .failure(.relayMissing)
+            await capture("connection-problem" + suffix, window, dark: dark, AnyView(RootView().withModels()))
+            connection.state = .untested
+            connection.reached = []
+            await capture("connection-steps" + suffix, NSSize(width: 760, height: 1_500), dark: dark,
+                          AnyView(ScrollView { Prerequisites().padding(30) }.background(Tone.page).withModels()))
+            navigation.isSettingUp = true
+            for step in SetupStep.allCases {
+                navigation.step = step
+                await capture("setup-\(step)" + suffix, window, dark: dark, AnyView(RootView().withModels()))
+            }
         }
+
+        let dictation = Dictation.shared
+        let stage = StageModel.shared
+        let words = Demo.spoken
+        let half = words.split(separator: " ").prefix(12).joined(separator: " ")
+        stage.fixedLevel = 0.75
+        func pose(_ name: String, _ phase: Dictation.Phase, text: String = "", final: String? = nil,
+                  link: Utterance.Link = .live, wait: Double = 1.3) async {
+            dictation.pose(phase, text: Tidy.preview(text), final: final, link: link)
+            await capture("stage-" + name, NSSize(width: 760, height: 470), dark: false, AnyView(Backdrop()), chrome: false, wait: wait)
+        }
+        await pose("idle", .idle)
+        stage.isAwake = true
+        await pose("hint", .idle)
+        stage.isAwake = false
+        await pose("start", .listening(handsFree: false), link: .connecting)
+        await pose("listening", .listening(handsFree: false), text: half)
+        await pose("handsfree", .listening(handsFree: true), text: words)
+        await pose("long", .listening(handsFree: true), text: Array(repeating: words, count: 5).joined(separator: " "))
+        await pose("offline", .listening(handsFree: false), text: half, link: .interrupted)
+        await pose("finishing", .finishing, text: words)
+        await pose("done", .done(.init(words: 18, app: "Slack", result: .inserted)), text: words, final: Demo.lastText, wait: 0.35)
+        await pose("copied", .done(.init(words: 18, app: nil, result: .copied)), text: words, final: Demo.lastText)
+        await pose("failed", .failed(.offline))
+        await pose("setup", .failed(.notSetUp))
+        await pose("short", .failed(.tooShort))
+    }
+
+    private func capture(_ name: String, _ size: NSSize, dark: Bool, _ view: AnyView, chrome: Bool = true, wait: Double = 0.7) async {
+        if let only, !name.contains(only) { return }
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: chrome ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.titled],
+                              backing: .buffered, defer: false)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = NSHostingView(rootView: view)
+        // Far away from any screen, but key and active, so that the controls
+        // are drawn in their normal colours.
+        window.setFrameOrigin(NSPoint(x: -6_000, y: -6_000))
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+        window.displayIfNeeded()
+        guard let content = chrome ? window.contentView?.superview ?? window.contentView : window.contentView else { return }
+        // Twice the size, whatever the screen of this machine can do.
+        let scale = 2
+        guard let picture = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(content.bounds.width) * scale,
+                                             pixelsHigh: Int(content.bounds.height) * scale, bitsPerSample: 8, samplesPerPixel: 4,
+                                             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return }
+        picture.size = content.bounds.size
+        content.cacheDisplay(in: content.bounds, to: picture)
+        try? picture.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent("\(name).png"))
+        print("drew \(name)")
+        window.orderOut(nil)
     }
 }
 
-/// The window, minus NavigationSplitView.
-///
-/// The real split view puts its sidebar behind a translucent backdrop that
-/// the window server draws, and that backdrop cannot be copied into a
-/// bitmap — it would come out as an empty white column. The sidebar itself
-/// is the app's own `Sidebar` view, so what you see in the README is what
-/// the app draws; only the blur behind it is missing.
-private struct ShotRoot: View {
-    @EnvironmentObject var preferences: Preferences
-    @EnvironmentObject var setup: SetupState
-    @EnvironmentObject var selection: SectionSelection
-
+/// A desktop to float above.
+private struct Backdrop: View {
     var body: some View {
-        content.tint(accent)
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if setup.active {
-            SetupFlow()
-        } else {
-            HStack(spacing: 0) {
-                Sidebar()
-                    .frame(width: 206)
-                    .background(Color(nsColor: .windowBackgroundColor))
-                Divider()
-                page
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var page: some View {
-        switch selection.current {
-        case .overview:   OverviewPage()
-        case .history:    HistoryPage()
-        case .rewrite:    RewritePage()
-        case .openrouter: OpenRouterPage()
-        case .settings:   SettingsPage()
-        case .help:       HelpPage()
+        ZStack(alignment: .bottom) {
+            LinearGradient(colors: [Color(red: 0.97, green: 0.80, blue: 0.72), Color(red: 0.72, green: 0.68, blue: 0.95),
+                                    Color(red: 0.36, green: 0.50, blue: 0.86)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.92))
+                .frame(width: 620, height: 300).offset(y: -210).shadow(radius: 20)
+            StageView()
+                .environmentObject(Dictation.shared)
+                .environmentObject(Preferences.shared)
+                .environmentObject(StageModel.shared)
         }
     }
 }
-
-/// The recording badge on a stand-in desktop, so the material has something
-/// to blur.
-private struct IndicatorBackdrop: View {
-    var body: some View {
-        ZStack {
-            // A stand-in desktop with enough tone for a light, translucent
-            // badge to read against — the app itself is light only.
-            LinearGradient(colors: [Color(red: 0.78, green: 0.82, blue: 0.99),
-                                    Color(red: 0.55, green: 0.58, blue: 0.86)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            VStack(spacing: 14) {
-                IndicatorBadge(state: .recording, level: 0.62, elapsed: 7)
-                IndicatorBadge(state: .polishing)
-                IndicatorBadge(state: .done("done"))
-                IndicatorBadge(state: .failed("Too short — hold the key while you speak."))
-            }
-        }
-        .frame(width: 400, height: 240)
-    }
-}
-

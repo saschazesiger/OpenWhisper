@@ -1,23 +1,21 @@
 #!/bin/bash
-# Regenerates docs/screenshots/*.png from the real views.
+# Draws the pictures for the documentation from the real views.
 #
-# Compiles the app sources together with tools/shots.swift, which brings its
-# own entry point, so App.swift is left out.
+#     ./tools/make-shots.sh [folder] [en|de]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+OUT="${1:-docs/screenshots}"
+export OPENWHISPER_LANG="${2:-en}"
 BUILD="$(mktemp -d)"
+trap 'rm -rf "$BUILD"' EXIT
 
 SOURCES=()
-for file in Sources/OpenWhisper/*.swift; do
-    [[ "$(basename "$file")" == "App.swift" ]] && continue
-    SOURCES+=("$file")
-done
-
-swiftc -O -parse-as-library \
-    -target arm64-apple-macos13.0 \
-    -o "$BUILD/shots" \
-    "${SOURCES[@]}" tools/shots.swift
-
-OPENWHISPER_DEMO=1 "$BUILD/shots" docs/screenshots
-rm -rf "$BUILD"
+while IFS= read -r file; do SOURCES+=("$file"); done \
+    < <(find Sources/OpenWhisper -name '*.swift' ! -name App.swift | sort)
+if [[ ! -x "${SHOTS_BINARY:-}" ]]; then
+    SHOTS_BINARY="$BUILD/shots"
+    swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos13.0" \
+        -o "$SHOTS_BINARY" "${SOURCES[@]}" tools/shots.swift
+fi
+OPENWHISPER_DEMO=1 "$SHOTS_BINARY" "$OUT"

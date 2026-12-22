@@ -1,0 +1,355 @@
+import Foundation
+
+// Everything that needs neither a Mac nor a server: words, gestures,
+// addresses, messages. Runs on macOS and on Linux.
+//
+//     ./tests/run-tests.sh
+//
+// With MOCK_SERVER set to an address where LiteLLM (or litellm/mock_gemini.py
+// behind it) is running, the network scenarios run as well.
+
+nonisolated(unsafe) var failures = 0
+nonisolated(unsafe) var checks = 0
+
+func check(_ condition: Bool, _ description: String, _ detail: @autoclosure () -> String = "") {
+    checks += 1
+    if condition { print("  ok    \(description)") }
+    else {
+        failures += 1
+        print("  FAIL  \(description)\(detail().isEmpty ? "" : "  [\(detail())]")")
+    }
+}
+
+func section(_ title: String) { print("\n\(title)") }
+
+@main
+enum CoreTests {
+    static func main() async {
+        words()
+        tidy()
+        plausibility()
+        gestures()
+        addresses()
+        messages()
+        turnText()
+        cardLayout()
+        waves()
+        languages()
+        if let address = ProcessInfo.processInfo.environment["MOCK_SERVER"] {
+            await network(address)
+        }
+        print("\n\(checks - failures)/\(checks) checks passed")
+        exit(failures == 0 ? 0 : 1)
+    }
+
+    // ------------------------------------------------------------ words
+
+    static func words() {
+        section("Word identity")
+        check(Words.split("  a  b\nc\n\n\nd ").map(\.breaks) == [0, 0, 1, 2], "line breaks are kept, at most one empty line")
+        check(Words.split("").isEmpty && Words.split(" \n ").isEmpty, "empty text has no words")
+
+        var tracker = WordTracker()
+        tracker.update(to: "kannst du bitte")
+        let first = tracker.words.map(\.id)
+        tracker.update(to: "Kannst du bitte das Meeting")
+        check(Array(tracker.words.map(\.id).prefix(3)) == first, "growing text keeps its words")
+        check(tracker.words[0].text == "Kannst", "a changed capital letter is still the same word")
+        check(Set(tracker.words.map(\.id)).count == 5, "every word has its own id")
+
+        tracker.update(to: "ähm also wir treffen uns am Dienstag nein am Mittwoch um zwei")
+        let ids = Dictionary(tracker.words.map { (Words.key($0.text), $0.id) }, uniquingKeysWith: { first, _ in first })
+        tracker.update(to: "Wir treffen uns am Mittwoch um 14 Uhr.")
+        let after = Dictionary(tracker.words.map { (Words.key($0.text), $0.id) }, uniquingKeysWith: { first, _ in first })
+        check(after["treffen"] == ids["treffen"] && after["mittwoch"] == ids["mittwoch"] && after["um"] == ids["um"],
+              "cleaned text keeps the words that stayed")
+        check(after["14"] != nil && !ids.values.contains(after["14"]!), "a new word gets a new id")
+
+        tracker.update(to: "")
+        check(tracker.words.isEmpty, "and can be emptied")
+
+        // Ten minutes of speech must not make the card slow.
+        var long = WordTracker()
+        let text = (0..<1_600).map { "wort\($0)" }.joined(separator: " ")
+        long.update(to: text)
+        let start = Date()
+        for index in 0..<50 { long.update(to: text + " neu\(index)") }
+        let each = Date().timeIntervalSince(start) / 50 * 1_000
+        check(each < 40, "1,600 words update fast", String(format: "%.1f ms", each))
+        let scrambled = (0..<1_600).map { "wort\(($0 * 7) % 1_600)" }.joined(separator: " ")
+        let begin = Date()
+        long.update(to: scrambled)
+        check(Date().timeIntervalSince(begin) < 1.5, "even a completely different text is no problem")
+        check(long.words.count == 1_600, "and arrives complete")
+    }
+
+    static func tidy() {
+        section("Live clean-up")
+        check(Tidy.preview("Ähm, kannst du bitte äh das Meeting") == "Kannst du bitte das Meeting", "filler sounds go",
+              Tidy.preview("Ähm, kannst du bitte äh das Meeting"))
+        check(Tidy.preview("mit mit Sandra") == "mit Sandra", "stutters go")
+        check(Tidy.preview("Die Leute, die die Tür öffnen") == "Die Leute, die Tür öffnen", "in the preview only")
+        check(Tidy.preview("Das, das weiss ich") == "Das, das weiss ich", "grammar stays")
+        check(Tidy.preview("um acht Uhr um die Ecke") == "um acht Uhr um die Ecke", "German \"um\" is a word")
+        check(Tidy.fillersRemoved("die die Tür ähm\n\nneu") == "die die Tür\n\nneu", "wording is untouched",
+              Tidy.fillersRemoved("die die Tür ähm\n\nneu"))
+        check(Tidy.preview("ähm") == "", "nothing but fillers is nothing")
+        check(Tidy.preview("20 20") == "20 20", "numbers may repeat")
+    }
+
+    static func plausibility() {
+        section("Trust in the cleaned text")
+        let long = "ähm also kannst du bitte das Meeting mit Sandra auf Dienstag nein auf Mittwoch um vierzehn Uhr verschieben und ihr sagen dass das Budget steht"
+        check(Plausibility.doubt(heard: long, cleaned: "Kannst du bitte das Meeting mit Sandra auf Mittwoch um 14 Uhr verschieben und ihr sagen, dass das Budget steht?") == nil,
+              "a good result is trusted")
+        check(Plausibility.doubt(heard: long, cleaned: "") == .empty, "nothing at all is not")
+        check(Plausibility.doubt(heard: long, cleaned: "Kannst du bitte.") == .shrunk, "nor is a fragment")
+        check(Plausibility.doubt(heard: long, cleaned: "Kannst du bitte das Meeting mit Sandra auf Mittwoch um 14 Uhr abhalten") == .endMissing,
+              "nor is a text without its end")
+        check(Plausibility.doubt(heard: "lösch bitte die alte Datei auf dem Server", cleaned: "Die alte Datei auf dem Server.") == .obeyed,
+              "a command that was carried out is noticed")
+        check(Plausibility.doubt(heard: "lösch bitte die alte Datei auf dem Server", cleaned: "Lösch bitte die alte Datei auf dem Server.") == nil,
+              "a command that was written down is fine")
+        check(Plausibility.doubt(heard: "ich habe die Datei gelöscht", cleaned: "Ich habe die Datei gelöscht.") == nil, "the past tense is no command")
+        check(Plausibility.doubt(heard: "ja", cleaned: "Ja.") == nil, "short answers pass")
+        check(Plausibility.doubt(heard: "", cleaned: "") == nil, "silence is silence")
+        check(Plausibility.doubt(heard: "ähm äh", cleaned: "") == nil, "clearing your throat is too")
+        check(Plausibility.doubt(heard: "wir treffen uns am Montag ach nein quatsch am Dienstag", cleaned: "Wir treffen uns am Dienstag.") == nil,
+              "a self-correction is not a loss")
+    }
+
+    static func gestures() {
+        section("The key")
+        var key = KeyGesture()
+        check(key.down(at: 0) == .start && key.up(at: 2) == .finish && !key.isActive, "hold and let go")
+        check(key.down(at: 3) == .start && key.down(at: 3.1) == .none && key.up(at: 5) == .finish, "repeated key-downs do nothing")
+
+        key = KeyGesture()
+        check(key.down(at: 0) == .start && key.up(at: 0.1) == .wait, "a tap waits")
+        check(key.expire(at: 0.45) == .tooShort && !key.isActive, "and ends quietly")
+        check(key.expire(at: 1) == .none, "only once")
+
+        key = KeyGesture()
+        _ = key.down(at: 0); _ = key.up(at: 0.1)
+        check(key.down(at: 0.3) == .lock && key.up(at: 0.4) == .none && key.isActive, "two taps go hands-free")
+        check(key.expire(at: 0.5) == .none, "the old timer does not stop it")
+        check(key.down(at: 60) == .finish && key.up(at: 60.1) == .none && !key.isActive, "the next tap ends it")
+        check(key.down(at: 61) == .start, "and the one after starts again")
+
+        key = KeyGesture()
+        _ = key.down(at: 0)
+        check(key.otherKey(at: 0.2) == .discard, "right Command and C is a shortcut")
+        check(key.up(at: 0.3) == .none && key.down(at: 1) == .start, "letting go of it does nothing")
+        check(key.otherKey(at: 3) == .none, "a key hit late does not end a dictation")
+        check(key.escape() == .cancel && key.up(at: 4) == .none && !key.isActive, "Escape cancels")
+        check(key.escape() == .none, "and otherwise belongs to other apps")
+
+        key = KeyGesture()
+        key.lockFromOutside()
+        check(key.isActive && key.otherKey(at: 1) == .none, "typing is fine when hands-free")
+        check(key.down(at: 5) == .finish, "the key ends what the mouse began")
+
+        key = KeyGesture()
+        _ = key.down(at: 0)
+        key.reset(keyDown: true)
+        check(!key.isActive && key.down(at: 1) == .none && key.up(at: 2) == .none && key.down(at: 3) == .start,
+              "after the time limit the held key does not start over")
+    }
+
+    static func addresses() {
+        section("Server address")
+        func text(_ input: String) -> String { ServerAddress(input)?.text ?? "nil" }
+        check(text("litellm.example.com") == "https://litellm.example.com", "a domain gets https")
+        check(text(" https://litellm.example.com/ ") == "https://litellm.example.com", "blanks and slash go")
+        check(text("192.168.1.20:4000") == "http://192.168.1.20:4000", "a home address gets http", text("192.168.1.20:4000"))
+        check(text("localhost:4000/v1") == "http://localhost:4000", "/v1 goes")
+        check(text("https://ai.example.com/ui/") == "https://ai.example.com", "/ui goes")
+        check(text("https://example.com/litellm/v1/") == "https://example.com/litellm", "a sub-path stays")
+        check(text("HTTPS://Host.Example.com") != "nil", "capital letters are fine")
+        check(text("https://user:secret@example.com") == "https://example.com", "a password in the address is dropped")
+        check(text("") == "nil" && text("   ") == "nil" && text("ftp://x.com") == "nil" && text("https://") == "nil" && text("a b") == "nil",
+              "nonsense is refused")
+        check(ServerAddress("https://a.com/x")?.webSocketURL("/live").absoluteString == "wss://a.com/x/live", "https becomes wss")
+        check(ServerAddress("100.100.1.1:4000")?.text == "http://100.100.1.1:4000", "Tailscale counts as home")
+        check(ServerAddress("8.8.8.8")?.isEncrypted == true, "a public address does not")
+        check(ServerAddress("nas:4000")?.isLocal == true && ServerAddress("mac.local")?.isLocal == true, "so do short names")
+        check(ServerAddress("[::1]:4000")?.text == "http://[::1]:4000", "IPv6 works", text("[::1]:4000"))
+    }
+
+    static func messages() {
+        section("Gemini messages")
+        let setup = GeminiLive.setup(mode: .smart, languages: ["de-DE"], vocabulary: ["Müller \"AG\""])
+        let root = (try? JSONSerialization.jsonObject(with: Data(setup.utf8))) as? [String: Any]
+        let body = root?["setup"] as? [String: Any]
+        let transcription = body?["inputAudioTranscription"] as? [String: Any]
+        check(body?["model"] as? String == "models/gemini-transcribe-live-1", "names the model")
+        check(transcription?["mode"] as? String == "SMART", "asks for SMART")
+        check(transcription?["languageCodes"] as? [String] == ["de-DE"], "passes the language")
+        check(transcription?["customVocabulary"] as? [String] == ["Müller \"AG\""], "passes the dictionary")
+        let detection = (body?["realtimeInputConfig"] as? [String: Any])?["automaticActivityDetection"] as? [String: Any]
+        check(detection?["disabled"] as? Bool == true, "turns Google's pause detection off")
+        let plain = GeminiLive.setup(mode: .smart, languages: [], vocabulary: [])
+        check(!plain.contains("languageCodes") && !plain.contains("customVocabulary"), "leaves out what is not set")
+
+        let audio = GeminiLive.audio(Data([1, 2, 3]))
+        check((try? JSONSerialization.jsonObject(with: Data(audio.utf8))) != nil && audio.contains("AQID"), "audio is valid JSON")
+
+        func events(_ json: String) -> [GeminiLive.Event] { GeminiLive.events(in: Data(json.utf8)) }
+        check(events(#"{"setupComplete":{}}"#) == [.setupComplete], "setup complete")
+        check(events(#"{"serverContent":{"interimInputTranscription":{"text":"hallo"}}}"#) == [.interim("hallo")], "interim text")
+        check(events(#"{"serverContent":{"turnComplete":true,"inputTranscription":{"text":"Hallo."}}}"#) == [.final("Hallo."), .complete],
+              "text comes before completion")
+        check(events(#"{"serverContent":{"inputTranscription":{}}}"#) == [.final("")], "an unset text is an empty text")
+        check(events(#"{"error":{"code":"gemini_key_missing","message":"no key"}}"#) == [.failure(code: "gemini_key_missing", message: "no key")],
+              "errors of the relay")
+        check(events("not json").isEmpty && events("[]").isEmpty && events(#"{"usageMetadata":{}}"#).isEmpty, "everything else is ignored")
+    }
+
+    static func turnText() {
+        section("Collecting a turn")
+        var smart = TurnText(mode: .smart)
+        smart.apply(interim: "ähm hallo")
+        smart.apply(interim: "ähm hallo Welt")
+        check(smart.preview == "ähm hallo Welt" && !smart.hasFinal, "interim text replaces itself")
+        smart.apply(final: "Hallo Welt.")
+        check(smart.finished == "Hallo Welt." && smart.heard == "ähm hallo Welt", "both versions are kept")
+        smart.apply(final: "")
+        check(smart.finished == "Hallo Welt.", "a message without text wipes nothing")
+        smart.apply(final: "Hallo Welt. Wie geht's?")
+        check(smart.finished == "Hallo Welt. Wie geht's?", "SMART replaces")
+
+        var words = TurnText(mode: .verbatim)
+        words.apply(final: "Hallo Welt.")
+        words.apply(interim: "wie geht")
+        check(words.preview == "Hallo Welt. wie geht", "the preview shows both parts")
+        words.apply(final: "Wie geht's?")
+        check(words.finished == "Hallo Welt. Wie geht's?", "VERBATIM adds")
+        words.apply(final: "Hallo Welt. Wie geht's? Gut.")
+        check(words.finished == "Hallo Welt. Wie geht's? Gut.", "unless the text is repeated")
+
+        var restarted = TurnText(mode: .smart)
+        restarted.apply(interim: "das ist ein ziemlich langer erster Satz gewesen")
+        restarted.apply(interim: "und jetzt")
+        check(restarted.heard == "das ist ein ziemlich langer erster Satz gewesen und jetzt", "a server that starts over loses nothing",
+              restarted.heard)
+    }
+
+    static func cardLayout() {
+        section("The live card")
+        let metrics = CardLayout.Metrics(width: 100, lineHeight: 20, space: 5, paragraph: 10)
+        let measure: (String) -> Double = { Double($0.count) * 10 }
+        func layout(_ text: String) -> CardLayout {
+            var tracker = WordTracker()
+            tracker.update(to: text)
+            return CardLayout.make(tracker.words, metrics, measure: measure)
+        }
+        let two = layout("aaaa bbbb cc")
+        check(two.items.map(\.y) == [0, 0, 20] && two.items[1].x == 45 && two.height == 40, "words wrap")
+        check(layout("a\nb\n\nc").items.map(\.y) == [0, 20, 50], "lines and paragraphs are kept")
+        check(layout("aaaaaaaaaaaaaaaaaaaaaa").items[0].width == 100, "an endless word does not leave the card")
+        check(layout("").height == 0, "nothing takes no room")
+
+        let long = layout((0..<2_000).map { "wort\($0)" }.joined(separator: " "))
+        let shown = long.shown(visible: 100, lineHeight: 20)
+        check(shown.count < 20 && shown.last?.id == long.items.last?.id, "only visible lines are drawn", "\(shown.count)")
+        check(long.scroll(visible: 100) == long.height - 100 && two.scroll(visible: 100) == 0, "the end stays in view")
+        let more = layout((0..<2_001).map { "wort\($0)" }.joined(separator: " "))
+        check(zip(long.items, more.items).allSatisfy { $0.x == $1.x && $0.y == $1.y }, "new words do not move old ones")
+    }
+
+    static func waves() {
+        section("Waves")
+        check(Meter.loudness(0) == 0 && Meter.loudness(1) == 1, "the scale has two ends")
+        check(Meter.loudness(0.025) > 0.5, "normal speech moves the bars well", "\(Meter.loudness(0.025))")
+        check(Meter.loudness(0.0012) < 0.1, "a quiet room does not", "\(Meter.loudness(0.0012))")
+        let meter = Meter()
+        [Int16](repeating: 0, count: 100).withUnsafeBufferPointer(meter.note)
+        check(meter.isDead, "pure zeros are a dead microphone")
+        [Int16](repeating: 3_000, count: 100).withUnsafeBufferPointer(meter.note)
+        check(!meter.isDead && meter.peak > 0.5, "sound is not")
+
+        var motion = WaveMotion(count: 15)
+        for frame in 0..<60 { motion.step(level: 0.8, time: Double(frame) / 60) }
+        let loud = motion.heights
+        check(loud.allSatisfy { (0...1).contains($0) } && loud[7] > loud[0], "bars stay in range, highest in the middle")
+        for frame in 60..<180 { motion.step(level: 0, time: Double(frame) / 60) }
+        check(motion.heights.allSatisfy { $0 < 0.05 }, "and come to rest")
+        check(WaveMotion.thinking(count: 15, time: 12.3).allSatisfy { (0...1).contains($0) }, "the waiting wave stays in range")
+    }
+
+    static func languages() {
+        section("Languages")
+        check(SpokenLanguage.ofSystem(["de-CH", "en"]).id == "de-DE", "a Swiss Mac speaks German")
+        check(SpokenLanguage.ofSystem(["xx"]).id == "" && SpokenLanguage.ofSystem([]).id == "", "an unknown one is automatic")
+        check(SpokenLanguage.fromOldName("german")?.id == "de-DE" && SpokenLanguage.fromOldName("auto")?.id == "", "old settings carry over")
+        check(Set(SpokenLanguage.all.map(\.id)).count == SpokenLanguage.all.count, "no duplicates")
+    }
+
+    // ------------------------------------------------------------ network
+
+    static func network(_ address: String) async {
+        let scenario = ProcessInfo.processInfo.environment["MOCK_SCENARIO"] ?? "normal"
+        let key = ProcessInfo.processInfo.environment["MOCK_KEY"] ?? "sk-test"
+        section("A dictation through the server (\(scenario))")
+        guard let server = ServerAddress(address) else { check(false, "address"); return }
+
+        let utterance = Utterance(.init(target: .init(server: server, key: key), mode: .smart,
+                                        languages: ["de-DE"], vocabulary: ["Zürich"]))
+        let seen = Seen()
+        utterance.onPreview = { seen.add($0) }
+        utterance.onLink = { seen.add(link: $0) }
+        utterance.onFatal = { seen.fatal = $0 }
+        utterance.start()
+
+        // Four seconds of "speech" in real time, 64 ms at a time.
+        let silent = scenario == "silence"
+        for index in 0..<62 {
+            var chunk = Data(count: 2_048)
+            if !silent { for i in 0..<2_048 { chunk[i] = UInt8((i * 7 + index) % 251) } }
+            utterance.append(chunk)
+            try? await Task.sleep(nanoseconds: 64_000_000)
+        }
+        let released = Date()
+        do {
+            let outcome = try await utterance.finish()
+            let wait = Date().timeIntervalSince(released)
+            print(String(format: "        %.0f ms after release: ", wait * 1_000) + outcome.text)
+            print("        previews: \(seen.previews.count), links: \(seen.links), doubt: \(outcome.doubt?.rawValue ?? "none")")
+            switch scenario {
+            case "silence":
+                check(outcome.text.isEmpty, "silence stays silence")
+            case "empty_final", "truncated_final":
+                check(outcome.doubt != nil, "the bad result was noticed")
+                check(Words.count(outcome.text) >= 6, "and the full wording was fetched")
+            case "drop_midway", "never_final":
+                check(outcome.doubt == nil && Words.count(outcome.text) >= 5, "the text survives the failure")
+                check(seen.links.contains(.interrupted), "and the interruption was reported")
+                check(seen.neverShrank, "without the card jumping back")
+            case "refuse_key", "bad_key":
+                check(false, "a refused key must not produce text")
+            default:
+                check(outcome.doubt == nil && Words.count(outcome.text) >= 5, "text arrives")
+                check(seen.previews.count >= 4, "and could be read while speaking")
+                check(!outcome.text.lowercased().contains("ähm"), "without fillers")
+                check(wait < 1.0, "soon after release")
+            }
+        } catch {
+            print("        error: \(error)")
+            check(scenario == "refuse_key" || scenario == "bad_key", "no error expected")
+            check(seen.fatal != nil || error is LiveError, "the reason is known")
+        }
+    }
+
+    final class Seen: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var previews: [String] = []
+        private(set) var links: [Utterance.Link] = []
+        var fatal: LiveError?
+        func add(_ text: String) { lock.lock(); previews.append(text); lock.unlock() }
+        func add(link: Utterance.Link) { lock.lock(); links.append(link); lock.unlock() }
+        var neverShrank: Bool {
+            let counts = previews.dropLast().map(Words.count)
+            return zip(counts, counts.dropFirst()).allSatisfy { Double($1) >= Double($0) * 0.65 }
+        }
+    }
+}

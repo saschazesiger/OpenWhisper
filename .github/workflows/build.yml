@@ -6,34 +6,51 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  app:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
       - name: Show the toolchain
-        run: swiftc --version
+        run: |
+          sw_vers
+          swiftc --version
 
-      - name: Run the self-tests
+      - name: Tests
         run: ./tests/run-tests.sh
 
       - name: Build the app
-        run: ./build.sh "$RUNNER_TEMP/apps"
+        run: OPENWHISPER_REQUIRE_UNIVERSAL=1 ./build.sh "$RUNNER_TEMP/apps"
 
       - name: Check the bundle
         run: |
           APP="$RUNNER_TEMP/apps/OpenWhisper.app"
           test -x "$APP/Contents/MacOS/OpenWhisper"
           test -f "$APP/Contents/Resources/AppIcon.icns"
-          lipo -info "$APP/Contents/MacOS/OpenWhisper"
-          codesign --verify --verbose=1 "$APP"
-          plutil -lint "$APP/Contents/Info.plist"
-
-      - name: Check the microphone entitlement
-        # Without it the hardened runtime refuses the microphone before macOS
-        # can ask, and the app cannot even appear in Privacy & Security.
-        run: |
-          APP="$RUNNER_TEMP/apps/OpenWhisper.app"
+          test -s "$APP/Contents/Resources/server/openwhisper_live.py"
+          lipo "$APP/Contents/MacOS/OpenWhisper" -verify_arch arm64 x86_64
+          codesign --verify --strict --verbose=1 "$APP"
+          plutil -lint "$APP/Contents/Info.plist" "$APP/Contents/Resources/de.lproj/InfoPlist.strings"
+          # Without this entitlement the hardened runtime refuses the
+          # microphone before macOS can even ask.
           codesign -d --entitlements - "$APP" 2>&1 | grep -q "com.apple.security.device.audio-input"
-          echo "microphone entitlement present"
+
+      - name: Draw every view
+        run: |
+          ./tools/make-shots.sh "$RUNNER_TEMP/shots" de
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
