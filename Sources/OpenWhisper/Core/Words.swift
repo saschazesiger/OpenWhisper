@@ -200,19 +200,19 @@ enum Plausibility {
     enum Doubt: String { case empty, shrunk, gap, endMissing, obeyed }
 
     static func doubt(heard: String, cleaned: String) -> Doubt? {
-        let spoken = Words.keys(Tidy.preview(heard))
-        let written = Words.keys(cleaned)
+        // "punkt" and "at" become signs in an address, and signs are no words.
+        let spoken = Words.keys(Tidy.preview(heard)).filter { !signs.contains($0) }
+        let written = Words.split(cleaned).flatMap { keysWithParts($0.text) }
         guard !spoken.isEmpty else { return nil }
         if written.isEmpty { return .empty }
 
         // Seven number words become one number, so they do not count.
-        let countable = spoken.filter { !isNumber($0) }
-        if countable.count >= 8, Double(written.count) < Double(countable.count) * 0.4 { return .shrunk }
-
+        let countable = spoken.filter { !isQuantity($0) }
+        if countable.count >= 8, !hasMarker(spoken), Double(written.count) < Double(countable.count) * 0.4 { return .shrunk }
         if countable.count >= 4, Double(written.count) < Double(countable.count) * 0.3 { return .shrunk }
 
         // A number at the end has to be there too, however it is written.
-        if let last = spoken.suffix(3).last(where: isNumber), last.count >= 3, !written.suffix(6).contains(where: isNumber) {
+        if let last = spoken.suffix(3).last(where: { isNumber($0) && !articles.contains($0) }), last.count >= 3, !written.suffix(6).contains(where: isNumber) {
             return .endMissing
         }
 
@@ -230,22 +230,49 @@ enum Plausibility {
         // The longest stretch of meaningful words that has disappeared.
         // Somebody who corrects himself takes a few back, so it is given
         // more room there.
-        let stays = aligned(content.map { stem(spoken[$0]) }, with: stems)
+        var stays = aligned(content.map { stem(spoken[$0]) }, with: stems)
+        // "Daten Blatt" may have become one word.
+        let whole = Set(written)
+        for (index, at) in content.enumerated() where !stays[index] {
+            stays[index] = (at > 0 && whole.contains(spoken[at - 1] + spoken[at]))
+                || (at + 1 < spoken.count && whole.contains(spoken[at] + spoken[at + 1]))
+        }
         var first = 0
         for index in 0...content.count {
             if index < content.count, !stays[index] { continue }
             let missing = index - first
             if missing > 0 {
                 let from = content[first]
-                let to = index < content.count ? content[index] : spoken.count
-                let isCorrection = hasMarker(Array(spoken[from..<min(spoken.count, to + 1)]))
-                if missing >= (isCorrection ? 11 : 6) { return .gap }
-                // The end is what gets lost most often.
-                if index == content.count, missing >= 3, !isCorrection { return .endMissing }
+                let to = min(spoken.count, (index < content.count ? content[index] : spoken.count) + 1)
+                let isAtEnd = index == content.count
+                if let marker = spoken[from..<to].lastIndex(where: markers.contains) {
+                    // What comes after "nein" replaces what came before, so
+                    // that part has to be in the text. "Falsch" and "Moment"
+                    // are everyday words as well.
+                    let after = content[first..<index].filter { $0 > marker }.count
+                    if isAtEnd, after >= 3 { return .endMissing }
+                    if missing >= 11 || after >= gapLimit { return .gap }
+                } else {
+                    // The end is what gets lost most often.
+                    if isAtEnd, missing >= 3 { return .endMissing }
+                    if missing >= gapLimit { return .gap }
+                }
             }
             first = index + 1
         }
         return nil
+    }
+
+    /// One spoken sentence often has no more than four words with a meaning.
+    private static let gapLimit = 4
+
+    /// "anna.muster@beispiel.ch" is one word on paper and four when spoken.
+    private static func keysWithParts(_ word: String) -> [String] {
+        let whole = Words.key(word)
+        guard !whole.isEmpty else { return [] }
+        let parts = word.split { !$0.isLetter && !$0.isNumber }.map { Words.key(String($0)) }
+        guard parts.count > 1, parts.contains(where: { $0.count > 1 && $0.contains(where: \.isLetter) }) else { return [whole] }
+        return [whole] + parts
     }
 
     /// Which of the spoken words appear in the text, in order.
@@ -274,7 +301,7 @@ enum Plausibility {
     /// is not meant for the app. If such a word was heard and is gone from
     /// the result, it was obeyed instead of written down.
     private static let commands: [(forms: Set<String>, stem: String)] = [
-        (["lösch", "lösche", "löscht", "löschen"], "lösch"), (["streich", "streiche", "streicht", "streichen"], "str"),
+        (["lösch", "lösche", "löscht", "löschen"], "lösch"), (["streich", "streiche", "streicht", "streichen"], "streich|strich"),
         (["entfern", "entferne", "entfernt", "entfernen"], "entfern"), (["formulier", "formuliere", "formulieren"], "formulier"),
         (["umformulier", "umformulieren"], "formulier"), (["formatier", "formatiere", "formatieren"], "format"),
         (["ignorier", "ignoriere", "ignorieren"], "ignor"), (["übersetz", "übersetze", "übersetzen"], "übersetz"),
@@ -285,10 +312,18 @@ enum Plausibility {
     private static func obeyed(_ spoken: [String], _ written: [String]) -> Bool {
         for (index, word) in spoken.enumerated() {
             guard let command = commands.first(where: { $0.forms.contains(word) }) else { continue }
-            if written.contains(where: { $0.contains(command.stem) }) { continue }
+            let stems = command.stem.split(separator: "|")
+            if written.contains(where: { word in stems.contains { word.contains($0) } }) { continue }
             // "am Montag, nein warte, streich das, am Dienstag" is meant for
             // the app, and following it is right. Then the "nein" is gone too.
             if spoken[max(0, index - 4)..<index].contains(where: { markers.contains($0) && !written.contains($0) }) { continue }
+            // "Lösch die Datei, nein, verschieb sie" takes the command back,
+            // "löschen, äh, entfernen" replaces it.
+            let next = spoken[(index + 1)..<min(spoken.count, index + 8)]
+            if next.contains(where: { (markers.contains($0) || $0 == "mean" || $0 == "meine") && !written.contains($0) }) { continue }
+            if next.prefix(2).contains(where: { other in
+                commands.contains { $0.forms.contains(other) && $0.stem != command.stem } && written.contains(other)
+            }) { continue }
             return true
         }
         return false
@@ -298,6 +333,12 @@ enum Plausibility {
     private static let markers: Set<String> = [
         "nein", "nee", "warte", "moment", "quatsch", "sorry", "falsch", "korrektur", "korrigiere", "vielmehr", "besser",
         "no", "wait", "actually", "scratch", "rather", "correction",
+        "non", "pardon", "plutôt", "anzi", "scusa", "perdón", "mejor",
+    ]
+
+    private static let signs: Set<String> = [
+        "punkt", "dot", "at", "ät", "slash", "schrägstrich", "unterstrich", "underscore", "bindestrich", "www",
+        "point", "punto", "arobase", "chiocciola", "arroba", "barra",
     ]
 
     private static func hasMarker(_ words: [String]) -> Bool { words.contains(where: markers.contains) }
@@ -310,7 +351,7 @@ enum Plausibility {
     /// Words that carry meaning. Those that are in every sentence prove
     /// nothing, and numbers are written differently from how they are said.
     private static func isContent(_ word: String) -> Bool {
-        word.count >= 4 && !common.contains(word) && !isNumber(word)
+        word.count >= 4 && !common.contains(word) && !isQuantity(word)
     }
 
     private static let common: Set<String> = [
@@ -357,6 +398,48 @@ enum Plausibility {
         "january", "januar", "februar", "february", "märz", "march", "april", "juni", "june", "juli", "july", "august",
         "september", "oktober", "october", "november", "dezember", "december",
     ]
+
+    private static let articles: Set<String> = ["ein", "eine", "one"]
+
+    /// Words that may turn into digits and signs: numbers, units, and the
+    /// numbers of the neighbouring languages. Only good for saying that a
+    /// missing word proves nothing, because many mean something else too.
+    private static func isQuantity(_ word: String) -> Bool {
+        isNumber(word) || quantities.contains(word)
+            || tens.contains(where: word.hasPrefix) || dutchTens.contains(where: word.hasSuffix)
+    }
+
+    private static let quantities: Set<String> = [
+        "millimeter", "zentimeter", "zentimetern", "meter", "metern", "kilometer", "kilometern", "quadratmeter", "kubikmeter",
+        "stundenkilometer", "stundenkilometern", "gramm", "kilo", "kilogramm", "liter", "litern", "grad", "minuten", "stunden", "sekunden",
+        "centimeters", "meters", "kilometers", "feet", "foot", "inches", "pounds", "ounces", "degrees", "grams", "liters",
+        // French
+        "zéro", "deux", "trois", "quatre", "cinq", "sept", "huit", "neuf", "onze", "douze", "treize", "quatorze", "quinze", "seize",
+        "vingt", "vingts", "cent", "cents", "mille", "heure", "heures", "virgule", "pour", "centimes", "mètres",
+        "janvier", "février", "mars", "avril", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+        // Italian
+        "zero", "due", "tre", "quattro", "cinque", "sette", "otto", "nove", "dieci", "undici", "dodici", "tredici", "quattordici",
+        "quindici", "sedici", "diciassette", "diciotto", "diciannove", "cento", "mila", "virgola", "centesimi", "metri",
+        "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "dicembre",
+        // Spanish and Portuguese
+        "cero", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "doce", "trece", "catorce", "quince",
+        "dieciséis", "diecisiete", "dieciocho", "diecinueve", "veinte", "cien", "ciento", "quinientos", "setecientos", "novecientos",
+        "coma", "céntimos", "metros", "enero", "febrero", "abril", "mayo", "junio", "julio", "septiembre", "octubre",
+        "noviembre", "diciembre",
+        "dois", "duas", "quatro", "sete", "oito", "treze", "quatorze", "dezasseis", "dezassete", "dezoito", "dezanove", "vinte",
+        "vírgula", "horas", "cêntimos", "janeiro", "fevereiro", "março", "maio", "junho", "julho", "setembro", "outubro", "dezembro",
+        // Dutch
+        "twee", "drie", "vijf", "zeven", "negen", "tien", "twaalf", "dertien", "veertien", "vijftien", "zestien", "zeventien",
+        "achttien", "negentien", "honderd", "duizend", "procent",
+        "januari", "februari", "maart", "augustus",
+    ]
+    private static let tens = [
+        "trent", "quarant", "cinquant", "soixant", "ventun", "ventid", "ventit", "ventiq", "ventic", "ventis", "ventin", "venti",
+        "sessant", "settant", "ottant", "novant", "duecento", "trecento", "quattrocento", "cinquecento", "duemila", "tremila",
+        "veinti", "treint", "cuarent", "cincuent", "sesent", "setent", "ochent", "novent", "doscient", "trescient", "cuatrocient",
+        "trint", "quarent", "cinquent", "sessent", "oitent", "duzent", "trezent", "quinhent",
+    ]
+    private static let dutchTens = ["twintig", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig"]
 
     /// Longest first, so that "sieben" is not read as "sieb" and a rest.
     private static let parts: [String] = [

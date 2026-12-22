@@ -163,6 +163,8 @@ enum ConnectionCheck {
         if [400, 401, 403].contains(models), !isAboutRoute(refusal) {
             throw Problem(what: .keyRefused(detail: message(in: refusal)))
         }
+        // Without its database LiteLLM can not say anything about the key.
+        if models >= 500 { throw Problem(what: .serverError(status: models)) }
         reached(.key)
         throw Problem(what: .relayMissing)
     }
