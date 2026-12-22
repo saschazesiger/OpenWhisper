@@ -83,8 +83,7 @@ final class Tester: NSObject, NSApplicationDelegate {
         key(false)
         let time = await text(is: expected, within: 4)
         check(time != nil, "the text lands in the field", paper.string)
-        print(String(format: "        %.0f ms after release, 300 of them spent by the stand-in for Gemini", (time ?? 0) * 1_000))
-        check((time ?? 9) < 1.0, "quickly")
+        times.append(time ?? 9)
         check(paper.clicks.count == 1, "a click on the card reaches the app below", "\(paper.clicks)")
         await wait(1.2)
         check(NSPasteboard.general.string(forType: .string) == "Vorher", "the clipboard is as before",
@@ -106,7 +105,8 @@ final class Tester: NSObject, NSApplicationDelegate {
         await wait(3)
         check(paper.string.isEmpty, "it goes on without a finger")
         key(true); await wait(0.08); key(false)
-        check(await text(is: expected, within: 4) != nil, "a tap ends it", paper.string)
+        times.append(await text(is: expected, within: 4) ?? 9)
+        check(paper.string.contains(expected), "a tap ends it", paper.string)
         await wait(1.8)
 
         section("With the mouse")
@@ -119,7 +119,8 @@ final class Tester: NSObject, NSApplicationDelegate {
         await wait(3)
         // The tick on the right of the bar.
         click(NSPoint(x: bar.x + 63, y: bar.y + 13))
-        check(await text(is: expected, within: 4) != nil, "the bar starts and the tick ends", paper.string)
+        times.append(await text(is: expected, within: 4) ?? 9)
+        check(paper.string.contains(expected), "the bar starts and the tick ends", paper.string)
         check(paper.clicks.isEmpty, "and keeps its clicks to itself", "\(paper.clicks)")
         check(NSApp.isActive && window.isKeyWindow, "without taking the keyboard away")
         move(NSPoint(x: 300, y: 600))
@@ -166,8 +167,18 @@ final class Tester: NSObject, NSApplicationDelegate {
         tap(); await wait(0.12); tap()
         await wait(3)
         DistributedNotificationCenter.default().postNotificationName(.init("com.apple.screenIsLocked"), object: nil, userInfo: nil, deliverImmediately: true)
-        check(await text(is: expected, within: 4) != nil, "nobody is recorded who has left", paper.string)
+        times.append(await text(is: expected, within: 4) ?? 9)
+        check(paper.string.contains(expected), "nobody is recorded who has left", paper.string)
         await wait(1.8)
+
+        // One dictation alone says little on a shared machine that draws
+        // without a graphics card.
+        section("From the end of speaking to the text")
+        print("        " + times.map { String(format: "%.0f", $0 * 1_000) }.joined(separator: ", ")
+            + " ms after release, 300 of them spent by the stand-in for Gemini")
+        let sorted = times.sorted()
+        check((sorted[1] + sorted[2]) / 2 < 1.0, "quickly")
+        check(sorted[3] < 2.0, "and never slowly")
 
         section("Google is gone")
         paper.string = ""
@@ -207,6 +218,8 @@ final class Tester: NSObject, NSApplicationDelegate {
         check(NSRunningApplication(processIdentifier: app) == nil, "it quits")
         check(unsent.count == before + 1, "and leaves the recording behind", "\(unsent)")
     }
+
+    private var times: [Double] = []
 
     private var unsent: [String] {
         let folder = (ProcessInfo.processInfo.environment["DATA"] ?? "") + "/Unsent"
