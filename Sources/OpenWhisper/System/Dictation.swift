@@ -88,6 +88,8 @@ final class Dictation: ObservableObject {
         /// Seconds in which somebody was audibly speaking.
         var voice: TimeInterval = 0
         var isCancelled = false
+        /// Sent again from a saved recording, which is still there.
+        var isFromDisk = false
         /// Known, but not inserted yet.
         var text: String?
         /// Begun with the button in the app's own window.
@@ -152,6 +154,7 @@ final class Dictation: ObservableObject {
     /// The app is about to quit. Nothing that was said goes with it.
     func saveOpenTakes() {
         for take in open where !take.isCancelled {
+            if take.isFromDisk { continue }
             if let text = take.text {
                 // Finished, and only waiting for its turn.
                 History.shared.add(Entry(date: take.began, duration: take.length, text: text))
@@ -285,9 +288,10 @@ final class Dictation: ObservableObject {
             missed = (failure, nil)
             finish()
         } else {
-            close(take)
-            take.utterance.cancel()
-            stopClock()
+            abandon(take)
+            // Otherwise the delayed reveal would show a bar without a microphone.
+            take.isRevealed = true
+            current = nil
             fail(failure)
         }
     }
@@ -408,7 +412,19 @@ final class Dictation: ObservableObject {
         }
     }
 
-    func keyWasReconfigured() { if phase.isListening { cancel() } }
+    /// Another key was chosen, or the key was paused. What was said counts.
+    func keyWasReconfigured() {
+        guard phase.isListening else { return }
+        listener.reset()
+        finish()
+    }
+
+    /// The end of a take that will never have a result. The bar must not
+    /// wait for one.
+    private func ended(_ take: Take) {
+        close(take)
+        if current === take { current = nil; goOn() }
+    }
 
     private func stopClock() { clock?.invalidate(); clock = nil }
 
@@ -418,19 +434,33 @@ final class Dictation: ObservableObject {
         take.length = Date().timeIntervalSince(take.began)
         take.isRevealed = true
         take.before = nil
+
+        let recorder = recorder
+        let utterance = take.utterance
+        let letGo = Date()
+        // Asked for right here, so that it can never stop the next recording.
+        // The meter is read before the next dictation resets it.
+        let closed = AsyncStream<Bool> { done in
+            recorder.stop {
+                done.yield(recorder.meter.isDead)
+                done.finish()
+            }
+        }
+        // Away from the main thread, which is about to draw: the last words
+        // must not wait for an animation.
+        let answer = Task.detached(priority: .userInitiated) { () -> (outcome: Utterance.Outcome, isDead: Bool, released: Date) in
+            var isDead = false
+            for await silent in closed { isDead = silent }
+            let released = Date()
+            return (try await utterance.finish(), isDead, released)
+        }
         phase = .finishing
         Sounds.stop()
 
         let previous = line
-        let recorder = recorder
-        let letGo = Date()
         line = Task { [weak self] in
-            await withCheckedContinuation { done in recorder.stop { done.resume() } }
-            // Read before the next dictation resets the meter.
-            let isDead = recorder.meter.isDead
-            let released = Date()
             do {
-                let outcome = try await take.utterance.finish()
+                let (outcome, isDead, released) = try await answer.value
                 Log.write(String(format: "%.1f s of speech, microphone closed %.0f ms after release, text %.0f ms later, doubt: %@",
                                  take.length, released.timeIntervalSince(letGo) * 1_000, Date().timeIntervalSince(released) * 1_000, outcome.doubt?.rawValue ?? "none"))
                 if !outcome.text.isEmpty { take.text = outcome.text }
@@ -438,6 +468,7 @@ final class Dictation: ObservableObject {
                 await self?.arrive(outcome, of: take, isDead: isDead)
             } catch is CancellationError {
                 await previous?.value
+                self?.ended(take)
             } catch {
                 let failure = await Self.diagnose(error)
                 await previous?.value
@@ -546,7 +577,9 @@ final class Dictation: ObservableObject {
         let take = Take(utterance, handsFree: false)
         take.length = saved.duration
         take.isRevealed = true
+        take.isFromDisk = true
         current = take
+        open.append(take)
         failedTake = nil
         live.reset()
         utterance.onPreview = { [weak self, weak take] text in
@@ -562,6 +595,7 @@ final class Dictation: ObservableObject {
                 await self?.arrive(outcome, of: take, isDead: false, saved: saved)
             } catch is CancellationError {
                 await previous?.value
+                self?.ended(take)
             } catch {
                 let failure = await Self.diagnose(error)
                 await previous?.value
