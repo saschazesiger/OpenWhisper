@@ -7,9 +7,9 @@ station that fails, with the cure. The table of server errors is in
 ## Nothing happens when I hold the key
 
 - **Accessibility is missing.** System Settings > Privacy & Security > Accessibility.
-- **It is switched on, but does not count.** Happens after an update, because macOS ties the permission
-  to the exact build. Select OpenWhisper in the list, remove it with the minus button, add it again.
-  With a build signed by a certificate (`tools/make-signing-cert.sh`) this happens only once.
+- **It was switched on before an update.** macOS ties the permission to the exact build. The new version
+  removes the old entry when it starts, so switch it on again. If it looks switched on and still does not
+  count, select OpenWhisper, remove it with the minus button and add it again. With a build signed by a certificate (`tools/make-signing-cert.sh`) this happens only once.
 - **The key is paused.** See the menu bar icon.
 - **A password field has the keyboard**, or Terminal's Secure Keyboard Entry is on. macOS then hides
   all keys from other apps. Clicking the bar still works.

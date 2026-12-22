@@ -12,6 +12,10 @@
 bar at the bottom of the screen, and land cleaned up at your cursor, in every app.
 
 <p align="center">
+  <a href="https://github.com/saschazesiger/OpenWhisper/releases/latest/download/OpenWhisper.dmg"><img alt="Download for Mac" src="https://img.shields.io/badge/Download_for_Mac-OpenWhisper.dmg-7b61f0?style=for-the-badge&logo=apple&logoColor=white" height="40"></a>
+</p>
+
+<p align="center">
   <img alt="The bar with the voice, and above it the card with the live text" src="docs/screenshots/stage-listening.png" width="760">
 </p>
 
@@ -40,19 +44,29 @@ Docker into a folder; starting it is one command.
 
 ## Install
 
-Download the disk image from the [releases](https://github.com/saschazesiger/OpenWhisper/releases)
-and drag OpenWhisper onto Applications. The app is not signed with a paid Apple certificate, so the
-first launch shows a warning: click **Done**, open **System Settings > Privacy & Security**, scroll
-down and press **Open Anyway**.
+1. [Download OpenWhisper.dmg](https://github.com/saschazesiger/OpenWhisper/releases/latest/download/OpenWhisper.dmg)
+   and drag OpenWhisper onto Applications.
+2. Open it. The app is not signed with a paid Apple certificate, so macOS warns once: click **Done**, open
+   **System Settings > Privacy & Security**, scroll down and press **Open Anyway**.
 
-Or build it. This needs only the command line tools (`xcode-select --install`):
+Or paste this into Terminal. It installs and starts the app without that warning, and later updates it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/saschazesiger/OpenWhisper/main/install.sh | bash
+```
+
+From there the app leads you through the rest. macOS asks for two permissions: the microphone, and Accessibility, which lets the app see your key
+in other apps and insert the text there. After an update, switch Accessibility on again.
+
+<details><summary>Build it yourself</summary>
+
+This needs only the command line tools (`xcode-select --install`):
 
 ```bash
 git clone https://github.com/saschazesiger/OpenWhisper.git && cd OpenWhisper && ./build.sh
 ```
 
-macOS asks for two permissions: the microphone, and Accessibility, which lets the app see your key
-in other apps and insert the text there.
+</details>
 
 ## Use
 

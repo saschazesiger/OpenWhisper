@@ -7,8 +7,8 @@ name: Release
 # Signing is optional, and it buys two different things. Without a
 # certificate the app is ad-hoc signed: users click through one warning on
 # first launch (the release notes explain it), and — because an ad-hoc app is
-# identified by a hash of its contents — everyone who updates has to grant
-# Accessibility again, since the new release is a different app to macOS.
+# identified by a hash of its contents — everyone who updates has to switch
+# Accessibility on again, since the new release is a different app to macOS.
 #
 # Any certificate fixes the second problem, even a self-signed one exported
 # from tools/make-signing-cert.sh. A Developer ID plus notarisation fixes
@@ -66,10 +66,17 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k actions build.keychain
           rm /tmp/certificate.p12
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
       - name: Build the disk image
         env:
           MACOS_IDENTITY: ${{ secrets.MACOS_IDENTITY }}
-        run: ./package.sh
+        run: pip install -q dmgbuild==2.0.0 && ./package.sh
+
+      - name: Install it the way people do
+        run: ./tests/package.sh dist "$RUNNER_TEMP/package"
 
       - name: Notarise
         if: env.HAS_NOTARY == 'true'
@@ -78,9 +85,9 @@ jobs:
           TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
           PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
         run: |
-          xcrun notarytool submit "dist/OpenWhisper-$VERSION.dmg" \
+          xcrun notarytool submit "dist/OpenWhisper.dmg" \
               --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$PASSWORD" --wait
-          xcrun stapler staple "dist/OpenWhisper-$VERSION.dmg"
+          xcrun stapler staple "dist/OpenWhisper.dmg"
 
       - name: Publish the release
         env:
@@ -89,7 +96,7 @@ jobs:
           cat > /tmp/notes.md <<'NOTES'
           ## Install
 
-          1. Download `OpenWhisper-VERSION.dmg` below.
+          1. Download [OpenWhisper.dmg](https://github.com/saschazesiger/OpenWhisper/releases/download/vVERSION/OpenWhisper.dmg).
           2. Open it and drag OpenWhisper onto Applications.
           3. Open OpenWhisper from your Applications folder.
 
@@ -98,7 +105,8 @@ jobs:
           Click **Done**, open **System Settings → Privacy & Security**, scroll
           down and press **Open Anyway**. Once, and never again.
 
-          Prefer one command instead?
+          Or paste one command into Terminal. It installs and starts the app
+          without that warning:
 
           ```bash
           curl -fsSL https://raw.githubusercontent.com/saschazesiger/OpenWhisper/main/install.sh | bash
@@ -110,7 +118,7 @@ jobs:
           NOTES
           sed -i '' "s/VERSION/$VERSION/g" /tmp/notes.md
           gh release create "v$VERSION" $DRAFT --target "$GITHUB_SHA" \
-              "dist/OpenWhisper-$VERSION.dmg" \
-              "dist/OpenWhisper-$VERSION.zip" \
+              "dist/OpenWhisper.dmg" \
+              "dist/OpenWhisper.zip" \
               --title "OpenWhisper $VERSION" \
               --notes-file /tmp/notes.md

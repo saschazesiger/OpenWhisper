@@ -61,6 +61,26 @@ jobs:
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
 
+  # The download, installed the way people do it.
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -q dmgbuild==2.0.0 && ./package.sh
+      - run: ./tests/package.sh dist "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: package
+          path: |
+            dist
+            ${{ runner.temp }}/package
+          if-no-files-found: ignore
+
   # The app's own network code against a real LiteLLM, with every fault the
   # stand-in for Gemini can play.
   network:

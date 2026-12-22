@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let preferences = Preferences.shared
         if ProcessInfo.processInfo.environment["OPENWHISPER_SERVER"] != nil { return }
+        Permissions.forgetOldVersion()
         if !preferences.setupDone {
             MainWindow.shared.startSetup(at: .welcome)
         } else if Permissions.control != .granted {

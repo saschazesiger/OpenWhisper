@@ -40,6 +40,35 @@ enum Permissions {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
+    /// Without a paid certificate every version is a new app to macOS. The
+    /// entry of the old one stays in the list, looks switched on and does not
+    /// count. So the new version removes it once, and what remains to be done
+    /// is a single switch instead of minus, plus and choosing a file.
+    static func forgetOldVersion() {
+        guard !Demo.isOn, !AXIsProcessTrusted(), let id = Bundle.main.bundleIdentifier, let build = fingerprint,
+              UserDefaults.standard.string(forKey: "permissionsOfBuild") != build else { return }
+        UserDefaults.standard.set(build, forKey: "permissionsOfBuild")
+        let reset = Process()
+        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        reset.arguments = ["reset", "Accessibility", id]
+        reset.standardOutput = FileHandle.nullDevice
+        reset.standardError = FileHandle.nullDevice
+        reset.terminationHandler = { Log.write("new build, old Accessibility entry removed: \($0.terminationStatus == 0)") }
+        do { try reset.run() } catch { Log.write("tccutil did not start") }
+    }
+
+    /// What macOS recognises an unsigned app by.
+    private static var fingerprint: String? {
+        var code: SecCode?
+        var file: SecStaticCode?
+        var info: CFDictionary?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+              SecCodeCopyStaticCode(code, [], &file) == errSecSuccess, let file,
+              SecCodeCopySigningInformation(file, [], &info) == errSecSuccess,
+              let hash = (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data else { return nil }
+        return hash.map { String(format: "%02x", $0) }.joined()
+    }
+
     static func openAccessibilitySettings() {
         open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
     }

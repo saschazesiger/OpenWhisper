@@ -1,64 +1,43 @@
 #!/bin/bash
-# One-line install, for people who would rather paste a command than click
-# through a security warning:
+# Installs OpenWhisper, or updates it:
 #
 #   curl -fsSL https://raw.githubusercontent.com/saschazesiger/OpenWhisper/main/install.sh | bash
 #
-# Downloads the latest release, puts OpenWhisper in /Applications and clears
-# the quarantine flag, which is the flag that makes macOS complain about
-# unsigned apps. Nothing else is touched, and nothing runs as root.
+# Downloads the latest release, puts it into the Applications folder and
+# starts it. Nothing runs as root. A download by Terminal does not get the
+# quarantine flag, so macOS shows no warning.
 set -euo pipefail
 
-REPO="saschazesiger/OpenWhisper"
-DEST="/Applications"
+# Everything is in a function, so that half a download does nothing.
+main() {
+    local url="${OPENWHISPER_ZIP:-https://github.com/saschazesiger/OpenWhisper/releases/latest/download/OpenWhisper.zip}"
+    local folder=/Applications
 
-say() { printf '\033[1m%s\033[0m\n' "$*"; }
+    [[ "$(uname)" == Darwin ]] || { echo "OpenWhisper needs a Mac." >&2; exit 1; }
+    [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ]] || { echo "OpenWhisper needs macOS 13 or newer." >&2; exit 1; }
+    # An account without administrator rights has its own folder.
+    [[ -w "$folder" ]] || { folder="$HOME/Applications"; mkdir -p "$folder"; }
 
-say "Looking for the latest OpenWhisper release…"
-URL="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
-    | grep -o '"browser_download_url": *"[^"]*\.zip"' \
-    | head -1 | cut -d'"' -f4)"
+    TMP="$(mktemp -d)"
+    trap 'rm -rf "$TMP"' EXIT
 
-if [[ -z "$URL" ]]; then
-    echo "No release found yet. Build from source instead:" >&2
-    echo "    git clone https://github.com/$REPO.git && cd OpenWhisper && ./build.sh" >&2
-    exit 1
-fi
+    echo "Downloading OpenWhisper …"
+    curl -fL --progress-bar "$url" -o "$TMP/OpenWhisper.zip"
+    ditto -x -k "$TMP/OpenWhisper.zip" "$TMP/new"
+    codesign --verify --strict "$TMP/new/OpenWhisper.app" || { echo "The download is damaged. Please try again." >&2; exit 1; }
+    xattr -dr com.apple.quarantine "$TMP/new/OpenWhisper.app" 2>/dev/null || true
 
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+    # Copied next to its place first: a full disk must not cost the version
+    # that is already there.
+    local fresh="$folder/.OpenWhisper-new.app"
+    rm -rf "$fresh"
+    ditto "$TMP/new/OpenWhisper.app" "$fresh"
+    [[ ! -e "$folder/OpenWhisper.app" ]] || mv "$folder/OpenWhisper.app" "$TMP/old.app"
+    mv "$fresh" "$folder/OpenWhisper.app"
 
-say "Downloading $(basename "$URL")…"
-curl -fsSL "$URL" -o "$TMP/OpenWhisper.zip"
+    # A copy that is still running saves its work and makes room by itself.
+    open -n "$folder/OpenWhisper.app"
+    echo "Done. OpenWhisper is open and leads you through the rest."
+}
 
-say "Unpacking…"
-ditto -x -k "$TMP/OpenWhisper.zip" "$TMP/app"
-
-if [[ ! -d "$TMP/app/OpenWhisper.app" ]]; then
-    echo "The download did not contain OpenWhisper.app." >&2
-    exit 1
-fi
-
-if [[ -d "$DEST/OpenWhisper.app" ]]; then
-    say "Replacing the copy already in $DEST…"
-    pkill -f "$DEST/OpenWhisper.app/Contents/MacOS/OpenWhisper" 2>/dev/null || true
-    rm -rf "$DEST/OpenWhisper.app"
-fi
-
-say "Installing to $DEST…"
-cp -R "$TMP/app/OpenWhisper.app" "$DEST/"
-
-# The quarantine flag is what triggers "Apple could not verify…". Removing it
-# on an app you deliberately downloaded is the same decision as pressing
-# "Open Anyway" in System Settings, one step earlier.
-xattr -dr com.apple.quarantine "$DEST/OpenWhisper.app" 2>/dev/null || true
-
-say "Starting OpenWhisper…"
-open "$DEST/OpenWhisper.app"
-
-cat <<'DONE'
-
-OpenWhisper is now in your menu bar and leads you through the setup:
-the connection to your LiteLLM server and two permissions.
-
-DONE
+main

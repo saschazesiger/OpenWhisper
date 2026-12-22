@@ -17,8 +17,8 @@ struct HelpPage: View {
             }
             Card(title: tr("If something does not work", "Wenn etwas nicht geht"), spacing: 0) {
                 question(tr("Nothing happens when I press the key", "Beim Drücken der Taste passiert nichts"),
-                         tr("The Accessibility permission is usually the reason. After an update it can look switched on and still not count: remove OpenWhisper from the list and add it again.",
-                            "Meist liegt es an der Berechtigung für Bedienungshilfen. Nach einem Update kann sie eingeschaltet aussehen und trotzdem nicht gelten: OpenWhisper aus der Liste entfernen und neu hinzufügen."),
+                         tr("The Accessibility permission is usually the reason. Switch it on again after an update. If it is on and still does not count, remove OpenWhisper from the list and add it again.",
+                            "Meist liegt es an der Berechtigung für Bedienungshilfen. Schalte sie nach einem Update neu ein. Ist sie an und gilt trotzdem nicht, entferne OpenWhisper aus der Liste und füge es neu hinzu."),
                          tr("Open settings", "Einstellungen öffnen")) { Permissions.openAccessibilitySettings() }
                 Divider()
                 question(tr("The text appears, but is not inserted", "Der Text erscheint, wird aber nicht eingefügt"),
