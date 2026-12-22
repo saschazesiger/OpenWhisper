@@ -26,10 +26,14 @@ internal static class AppMenu
         if (window != IntPtr.Zero && window != Owner && !FrontApp.IsTaskbar(window)) last = window;
     }
 
-    /// The keyboard belongs to the window from before.
-    public static void GiveBack()
+    /// The bar has been given the keyboard. It belongs to the window from
+    /// before. Asked for more than once, because the news comes before the
+    /// change is complete.
+    public static void GiveBack(IntPtr bar, int attempts = 10)
     {
-        if (Win32.IsWindowVisible(last) && !Win32.IsIconic(last)) Native.SetForegroundWindow(last);
+        if (Native.GetForegroundWindow() == bar && Win32.IsWindowVisible(last) && !Win32.IsIconic(last)
+            && !Native.BringToFront(last) && attempts == 1) Log.Write("the bar could not give the keyboard back");
+        if (attempts > 1) Ui.After(0.03, () => GiveBack(bar, attempts - 1));
     }
 
     /// Opens it where the pointer is.
@@ -53,7 +57,7 @@ internal static class AppMenu
             open = null;
             var now = Native.GetForegroundWindow();
             if (before != IntPtr.Zero && (now == IntPtr.Zero || Native.IsOurs(now)) && MainWindow.Current?.IsActive != true)
-                Native.SetForegroundWindow(before);
+                Native.BringToFront(before);
         };
         menu.IsOpen = true;
     }

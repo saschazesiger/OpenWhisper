@@ -57,7 +57,7 @@ internal abstract class FloatingWindow : Window
     {
         // A screen reader that presses a button brings its window to the front,
         // against the wish of the window. The text would go nowhere then.
-        if (message == Native.WM_ACTIVATE && ((long)wParam & 0xFFFF) != 0) Ui.Post(AppMenu.GiveBack);
+        if (message == Native.WM_ACTIVATE && ((long)wParam & 0xFFFF) != 0) Ui.Post(() => AppMenu.GiveBack(window));
         if (message != Native.WM_MOUSEACTIVATE) return IntPtr.Zero;
         handled = true;
         return new IntPtr(Native.MA_NOACTIVATE);
@@ -170,7 +170,7 @@ internal sealed class Stage
         onForeground = (_, _, window, _, _, _, _) =>
         {
             // Only for a moment, see `Refuse`.
-            if (window == bar.Handle || window == card.Handle) return;
+            if (window == bar.Handle || window == card.Handle) { AppMenu.GiveBack(window); return; }
             AppMenu.Remember(window);
             AppMenu.Leave();
             if (!dictation.Phase.IsBusy) Move();

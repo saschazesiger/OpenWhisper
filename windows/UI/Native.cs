@@ -63,6 +63,18 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetForegroundWindow(IntPtr window);
 
+    /// Windows lets only the program do this that had the last word from the
+    /// keyboard or the mouse, even when it is in front. A mouse movement of
+    /// nothing at all counts as that.
+    public static bool BringToFront(IntPtr window)
+    {
+        SetForegroundWindow(window);
+        if (GetForegroundWindow() == window) return true;
+        Win32.SendInput(1, new Win32.INPUT[1], Marshal.SizeOf<Win32.INPUT>());
+        SetForegroundWindow(window);
+        return GetForegroundWindow() == window;
+    }
+
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
 
