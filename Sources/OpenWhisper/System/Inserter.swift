@@ -15,6 +15,9 @@ enum Inserter {
         case copied
     }
 
+    /// What the clipboard held before it was borrowed, until it goes back.
+    private static var borrowed: (content: [NSPasteboardItem], count: Int)?
+
     static func copy(_ text: String) {
         let board = NSPasteboard.general
         board.clearContents()
@@ -26,13 +29,20 @@ enum Inserter {
             copy(text)
             return .copied
         }
+        let started = Date()
         let field = await focus()
+        let looked = Date()
         let text = field.needsSpace(before: text) ? " " + text : text
 
         let board = NSPasteboard.general
         // Without a text field in sight the text stays on the clipboard, in
         // case Command-V lands nowhere.
-        let saved = Preferences.shared.restoreClipboard && field.isKnown ? snapshot(board) : nil
+        var saved: [NSPasteboardItem]?
+        if Preferences.shared.restoreClipboard, field.isKnown {
+            // Two dictations in quick succession: the clipboard still holds
+            // the first one, and that is not what should come back.
+            if let borrowed, borrowed.count == board.changeCount { saved = borrowed.content } else { saved = snapshot(board) }
+        }
 
         board.clearContents()
         let item = NSPasteboardItem()
@@ -44,9 +54,14 @@ enum Inserter {
         }
         board.writeObjects([item])
         let ours = board.changeCount
+        borrowed = saved.map { ($0, ours) }
 
+        let ready = Date()
         await modifiersReleased()
         pressCommandV()
+        Log.write(String(format: "inserted: field %@ %.0f ms, clipboard %.0f ms, keys %.0f ms", field.isKnown ? "known" : "unknown",
+                         looked.timeIntervalSince(started) * 1_000, ready.timeIntervalSince(looked) * 1_000,
+                         Date().timeIntervalSince(ready) * 1_000))
 
         if let saved {
             Task {
@@ -54,6 +69,7 @@ enum Inserter {
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 // Whatever was copied since then is newer and stays.
                 guard board.changeCount == ours else { return }
+                borrowed = nil
                 board.clearContents()
                 if !saved.isEmpty { board.writeObjects(saved) }
             }
@@ -84,12 +100,14 @@ enum Inserter {
 
     // ------------------------------------------------------------ keys
 
-    /// A synthetic V while Option is still down would be Option-Command-V.
+    /// A synthetic V while Option is still down would be Option-Command-V in
+    /// some apps. The key of the dictation was let go long ago, so this
+    /// hardly ever waits, and never for long.
     private static func modifiersReleased() async {
         let interesting = CGEventFlags.maskCommand.rawValue | CGEventFlags.maskAlternate.rawValue
             | CGEventFlags.maskControl.rawValue | CGEventFlags.maskShift.rawValue
             | CGEventFlags.maskSecondaryFn.rawValue
-        for _ in 0..<60 {
+        for _ in 0..<15 {
             if CGEventSource.flagsState(.combinedSessionState).rawValue & interesting == 0 { return }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }

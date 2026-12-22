@@ -96,6 +96,8 @@ final class Tester: NSObject, NSApplicationDelegate {
         for _ in 0..<2 { key(true); await wait(2.6); key(false); await wait(0.12) }
         check(await text(is: expected + " " + expected, within: 5) != nil, "both arrive, in order", paper.string)
         await wait(1.5)
+        check(NSPasteboard.general.string(forType: .string) == "Vorher", "the clipboard is still as before",
+              NSPasteboard.general.string(forType: .string) ?? "nil")
 
         section("Hands free")
         paper.string = ""

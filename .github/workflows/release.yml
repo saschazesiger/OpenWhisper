@@ -91,7 +91,7 @@ jobs:
           3. Open OpenWhisper from your Applications folder.
 
           The first launch shows *"Apple could not verify OpenWhisper is free of
-          malware"* — this build is not signed with a paid Apple certificate.
+          malware"*, because this build is not signed with a paid Apple certificate.
           Click **Done**, open **System Settings → Privacy & Security**, scroll
           down and press **Open Anyway**. Once, and never again.
 
@@ -101,7 +101,9 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/saschazesiger/OpenWhisper/main/install.sh | bash
           ```
 
-          Requires macOS 13 or later. Universal — Apple Silicon and Intel.
+          Requires macOS 13 or later, on Apple Silicon or Intel, and a LiteLLM
+          server with the extension from the `litellm` folder. The app explains
+          both and can write a complete server for Docker.
           NOTES
           sed -i '' "s/VERSION/$VERSION/g" /tmp/notes.md
           gh release create "v$VERSION" \

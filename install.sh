@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/saschazesiger/OpenWhisper/main/install.sh | bash
 #
 # Downloads the latest release, puts OpenWhisper in /Applications and clears
-# the quarantine flag — which is the flag that makes macOS complain about
+# the quarantine flag, which is the flag that makes macOS complain about
 # unsigned apps. Nothing else is touched, and nothing runs as root.
 set -euo pipefail
 
@@ -58,7 +58,7 @@ open "$DEST/OpenWhisper.app"
 
 cat <<'DONE'
 
-OpenWhisper is now a microphone icon in your menu bar.
-It will ask for an OpenRouter key, a model, and two permissions.
+OpenWhisper is now in your menu bar and leads you through the setup:
+the connection to your LiteLLM server and two permissions.
 
 DONE

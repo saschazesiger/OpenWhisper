@@ -5,7 +5,8 @@ for a key that is often a bare modifier, while another application is in front. 
 part of OpenWhisper most likely to break in a way nobody notices, so it is worth writing
 down how it works.
 
-The code is [`Sources/OpenWhisper/Hotkey.swift`](../Sources/OpenWhisper/Hotkey.swift).
+The code is [`System/Hotkey.swift`](../Sources/OpenWhisper/System/Hotkey.swift), and what a press means in
+[`Core/KeyGesture.swift`](../Sources/OpenWhisper/Core/KeyGesture.swift).
 
 ## Why not RegisterEventHotKey
 
@@ -50,78 +51,43 @@ them carry `maskSecondaryFn`. Code that asks only *"is the Fn flag set?"* starts
 every time the user presses an arrow key. OpenWhisper never asks that question: a
 `flagsChanged` event is only treated as Fn when its keycode is 63.
 
-```swift
-private func matchesFlagsChanged(modifier: ModifierKey, code: Int64) -> Bool {
-    if code == modifier.keyCode { return true }
-    if modifier == .fn, code == 0 { return true }   // keyboards that send no keycode
-    return false
-}
-```
+Some third-party keyboards report no keycode for Fn. That arrives as 0, the letter A, which never
+produces a `flagsChanged` event, so accepting it costs nothing.
 
-The second line is for third-party keyboards that report no keycode for Fn. Keycode 0 is the
-letter A, which never produces a `flagsChanged` event, so accepting it costs nothing.
+**macOS already owns Fn.** Out of the box it opens the emoji picker or switches the input source.
+The app cannot change that. Pick Fn and it says so, with a button to the right settings pane.
 
-**macOS already owns Fn.** Out of the box, pressing it opens the emoji picker or switches
-input source. The app cannot change that setting for you, so it says so: pick Fn and a
-notice appears with a button to **System Settings → Keyboard → “Press 🌐 key to” → Do
-Nothing**.
+## Hold, tap, shortcut
+
+The same key starts a dictation, and the same key is part of Command-C. `KeyGesture` tells them apart:
+
+| What happens | What it means |
+|---|---|
+| Down, held, up | A dictation. Recording starts at the down, so no syllable is lost. |
+| Down, up, down within a moment | Hands-free, until the next press |
+| Down, another key or a click within a second | A shortcut. The recording is thrown away. |
+| One short tap | Nothing, apart from a hint |
+| Escape while recording | Discard. Only then does the app keep the key to itself. |
 
 ## Staying alive
 
-An event tap is not permanent. Three things switch it off, and all three are handled.
+The tap runs on a thread of its own, so a busy interface can never slow down the keyboard. Even so,
+it can be switched off:
 
-**`tapDisabledByTimeout`.** If a callback ever takes too long — a slow disk, a stalled main
-thread, a debugger breakpoint — macOS disables the tap and sends this event once. Nothing
-else warns you; the hotkey simply stops working until the app is restarted. That is the
-classic *"it worked yesterday"* bug. OpenWhisper switches the tap straight back on, ends any
-recording in progress, and counts the event so the number can be shown in the interface:
+- **`tapDisabledByTimeout`.** macOS sends this once and then nothing: the classic "it worked
+  yesterday". The app switches the tap on again at once.
+- **Sleep** can leave a tap that exists but hears nothing. It is rebuilt on wake.
+- **Permission granted later.** Every two seconds the app tries again, so no restart is needed.
+- **A missed key-up**, for example when a game grabs the keyboard. The same timer compares with the
+  real state of the keyboard and ends the dictation.
 
-```swift
-if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-    if type == .tapDisabledByTimeout { timeoutRecoveries += 1 }
-    if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-    if isHeld { releaseNow() }
-    return Unmanaged.passUnretained(event)
-}
-```
+## What is swallowed
 
-**Sleep.** Waking can leave a tap that exists but delivers nothing. The app rebuilds it on
-`NSWorkspace.didWakeNotification`.
+Modifiers never: other apps would believe Command is stuck. A combination such as Control-Space is
+swallowed completely, including its repetitions and its key-up.
 
-**Permission granted later.** The tap cannot be created before Accessibility is granted. A
-two-second watchdog retries, so granting the permission takes effect while the settings
-window is still open — no relaunch.
+## Inserting
 
-The same watchdog fixes a fourth problem: a **missed key-up**. If the tap is disabled, a
-Space is switched, or a full-screen game grabs the keyboard while the key is down, the
-release event never arrives and the app would record forever. Every two seconds it compares
-its own state against the real one and stops if the key is no longer physically down:
-
-```swift
-if isHeld, hotkey.kind == .modifier, let modifier = hotkey.modifier {
-    let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
-    if flags & modifier.mask == 0 { releaseNow() }
-}
-```
-
-There is also a hard cap on recording length in Settings, as the last line of defence.
-
-## What is swallowed and what is not
-
-The tap is a `defaultTap`, so it *can* consume events — and mostly does not.
-
-- **Modifier events are always passed through.** Swallowing a `flagsChanged` would leave
-  every other app believing Command is still held. Holding right Command on its own does
-  nothing in macOS anyway, so there is nothing to suppress.
-- **Key combinations are swallowed.** If the hotkey is ⌃Space or F13, its `keyDown` and
-  `keyUp` are consumed so the key does not also type into whatever is in front. Auto-repeat
-  is consumed too, but only the first press starts a recording.
-- **Escape is never swallowed**, but while a recording is running it cancels it.
-
-## Pasting
-
-After the transcript arrives, the text goes on the clipboard and — if enabled — a synthetic
-⌘V is posted. One detail matters: the user may still be lifting the hotkey. A synthetic V
-that lands while Option is physically down becomes ⌥⌘V, which pastes as plain text in some
-apps and does nothing in others. So the app waits, up to half a second, until no modifier is
-physically held, and only then presses the key.
+The app presses Command-V itself. The user may still be lifting the key at that moment, and V with
+Option held would be a different command, so it waits until no modifier is down. Its own key press
+carries a mark, so it is not taken for a shortcut.

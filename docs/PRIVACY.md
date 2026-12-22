@@ -1,75 +1,38 @@
 # Privacy
 
-OpenWhisper has no server of its own, no account, and no analytics. This page says exactly
-what leaves your Mac and what stays on it.
+## Where your voice goes
 
-## What leaves the Mac
+Mac → your LiteLLM server → Google. The app contacts no other address: no telemetry, no update
+check, no account.
 
-One request, made only when you release the key:
-
-```
-POST https://openrouter.ai/api/v1/chat/completions
-  Authorization: Bearer <your OpenRouter key>
-  {
-    "model":    "<the model you picked>",
-    "messages": [ the dictation instructions, and your recording as base64 WAV ],
-    "usage":    { "include": true }
-  }
-```
-
-If the optional second pass is switched on, a second request follows with the transcript as
-text — same endpoint, same account, no audio:
-
-```
-POST https://openrouter.ai/api/v1/chat/completions
-  { "model": "<the rewrite model>",
-    "messages": [ your instruction, and the transcript ] }
-```
-
-Two smaller requests support the interface: the public model list (no key, no personal
-data) and a check of your key's remaining credit.
-
-Nothing else is sent anywhere. There is no crash reporting, no usage counter, no update
-check.
+- **Between Mac and server** the connection is encrypted if the address starts with `https`. The app
+  warns when it does not and the server is not in your own network.
+- **On the server** `openwhisper_live.py` passes the data on. It logs and stores neither audio nor
+  text nor keys, even with LiteLLM's detailed logging.
+- **At Google** the [Gemini API terms](https://ai.google.dev/gemini-api/terms) apply. On the free tier
+  Google may use the data to improve its products and people may read it. On the paid tier it does not
+  use it for that. Do not dictate confidential things on the free tier.
 
 ## What stays on the Mac
 
-| | Where | Notes |
+| What | Where | How to get rid of it |
 |---|---|---|
-| Audio | memory only | Held for the seconds between speaking and the reply, then dropped. It is never written to disk, not even to a temporary file. |
-| Transcripts | `~/Library/Application Support/OpenWhisper/history.json` | Plain JSON, readable by you. Turn the history off in Settings and nothing is written at all. When the second pass runs, both the original and the rewritten text are kept. |
-| API key | login keychain, item **OpenWhisper** | Never in a preferences file, never in the history, never in a log. |
-| Settings | `~/Library/Preferences/com.saschazesiger.OpenWhisper.plist` | The usual macOS defaults file. |
+| Text history | `~/Library/Application Support/OpenWhisper/history.json` | Settings > Keep a history, or delete single entries |
+| Recordings that could not be sent, at most 10 | `…/OpenWhisper/Unsent/` | Sending or deleting them on the home page |
+| Log: times, errors, no text | see Help > Show log | Delete the file |
+| LiteLLM key | Keychain | Clear the field |
+| Settings, dictionary | `defaults` of `io.github.saschazesiger.openwhisper` | |
 
-## Permissions, and why
+Both the text and the recordings are readable for your user account only.
 
-- **Microphone** — to record while the key is held. The app opens the microphone on key
-  down and closes it on key up; there is no code path that records at any other time.
-- **Accessibility** — two jobs: seeing your key while another app is in front, and pressing
-  ⌘V for you afterwards. macOS grants this as one permission, and it is the same one every
-  push-to-talk tool needs.
+## The microphone
 
-The app is not sandboxed, because an event tap cannot work inside the sandbox.
+It is open only while you dictate; macOS shows its orange dot for exactly that long. The app listens
+for one key everywhere. Other key presses pass through it unread, except that it notices *that*
+another key was pressed, to tell a shortcut from a dictation.
 
-## What OpenRouter sees
+## The clipboard
 
-Your recording, the instructions, and your account. OpenRouter forwards the request to the
-provider behind the model you picked (Google, OpenAI, Mistral, and so on) and passes the
-answer back. Their retention and training policies are theirs, not this app's — and worth
-reading before dictating anything confidential:
-
-- <https://openrouter.ai/docs/features/privacy-and-logging>
-- OpenRouter's account settings let you disable prompt logging and restrict which providers
-  may be used.
-
-## Deleting everything
-
-```bash
-rm -rf ~/Library/Application\ Support/OpenWhisper
-defaults delete com.saschazesiger.OpenWhisper
-security delete-generic-password -s OpenWhisper
-rm -rf /Applications/OpenWhisper.app
-```
-
-The history and the key can also be deleted from inside the app, on the History and
-OpenRouter pages.
+Text is inserted with Command-V, because that is the one way every app understands. For that moment
+it is on the clipboard, marked so that clipboard managers skip it. Then what you had copied comes back.
+Where the app cannot recognise a text field, the text stays on the clipboard so that it is not lost.

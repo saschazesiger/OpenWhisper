@@ -86,16 +86,28 @@ enum Sounds {
     static func stop() { play("Pop", volume: 0.22) }
     static func failure() { play("Basso", volume: 0.28) }
 
-    /// Loaded once. The first sound would otherwise come late.
-    private static var loaded: [String: NSSound] = [:]
+    /// On a queue of its own: opening the loudspeaker can take a second, and
+    /// neither the bar nor the text may wait for a tick.
+    private static let queue = DispatchQueue(label: "openwhisper.sounds", qos: .userInitiated)
+    nonisolated(unsafe) private static var players: [String: AVAudioPlayer] = [:]
 
-    static func prepare() { ["Tink", "Pop", "Basso"].forEach { loaded[$0] = NSSound(named: $0) } }
+    static func prepare() { queue.async { ["Tink", "Pop", "Basso"].forEach { _ = player($0) } } }
+
+    private static func player(_ name: String) -> AVAudioPlayer? {
+        if let known = players[name] { return known }
+        let player = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: "/System/Library/Sounds/\(name).aiff"))
+        players[name] = player
+        return player
+    }
 
     private static func play(_ name: String, volume: Float) {
-        guard Preferences.shared.playSounds, let sound = loaded[name] ?? NSSound(named: name) else { return }
-        sound.stop()
-        sound.volume = volume
-        sound.play()
+        guard Preferences.shared.playSounds, !Demo.isOn else { return }
+        queue.async {
+            guard let player = player(name) else { return }
+            player.volume = volume
+            player.currentTime = 0
+            player.play()
+        }
     }
 }
 

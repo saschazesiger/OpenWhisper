@@ -4,21 +4,18 @@ OpenWhisper
 1. Drag OpenWhisper onto the Applications folder in this window.
 2. Open your Applications folder and double-click OpenWhisper.
 
-The first launch shows a warning, because this app is free and not signed
-with a paid Apple developer certificate:
+The first launch shows a warning, because this app is not signed with a
+paid Apple certificate:
 
     "Apple could not verify OpenWhisper is free of malware."
 
-Click Done, then open
+Click Done, open
 
-    System Settings -> Privacy & Security
+    System Settings > Privacy & Security
 
-scroll to the bottom, and press "Open Anyway" next to OpenWhisper. You only
-ever do this once.
+scroll to the bottom, and press "Open Anyway" next to OpenWhisper.
 
-After that the app appears as a small microphone in the menu bar and walks
-you through the rest: an OpenRouter key, a model, and the two permissions it
-needs.
+The app then leads you through the rest: the connection to your LiteLLM
+server and two permissions.
 
-Source, documentation and issues:
 https://github.com/saschazesiger/OpenWhisper

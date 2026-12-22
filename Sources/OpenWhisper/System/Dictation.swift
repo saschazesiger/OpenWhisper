@@ -211,6 +211,10 @@ final class Dictation: ObservableObject {
         startedAt = take.began
         phase = .listening(handsFree: take.handsFree)
         Sounds.start()
+        // After the views have been built, so this is what the eye sees.
+        DispatchQueue.main.async {
+            Log.write(String(format: "bar shown after %.0f ms", Date().timeIntervalSince(take.began) * 1_000))
+        }
         clock?.invalidate()
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.watchOver(take) }
@@ -278,6 +282,7 @@ final class Dictation: ObservableObject {
 
         let previous = line
         let recorder = recorder
+        let letGo = Date()
         line = Task { [weak self] in
             await withCheckedContinuation { done in recorder.stop { done.resume() } }
             // Read before the next dictation resets the meter.
@@ -285,8 +290,8 @@ final class Dictation: ObservableObject {
             let released = Date()
             do {
                 let outcome = try await take.utterance.finish()
-                Log.write(String(format: "%.1f s of speech, text %.0f ms after release, doubt: %@",
-                                 take.length, Date().timeIntervalSince(released) * 1_000, outcome.doubt?.rawValue ?? "none"))
+                Log.write(String(format: "%.1f s of speech, microphone closed %.0f ms after release, text %.0f ms later, doubt: %@",
+                                 take.length, released.timeIntervalSince(letGo) * 1_000, Date().timeIntervalSince(released) * 1_000, outcome.doubt?.rawValue ?? "none"))
                 await previous?.value
                 await self?.arrive(outcome, of: take, isDead: isDead)
             } catch is CancellationError {

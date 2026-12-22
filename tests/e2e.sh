@@ -43,6 +43,6 @@ APP_PID="$PID" VOICE="$WORK/voice.aiff" "$WORK/tester" || RESULT=1
 kill -0 "$PID" 2>/dev/null || { echo "  FAIL  the app is not running any more"; RESULT=1; }
 wait "${STARTED[$((${#STARTED[@]} - 1))]}" || true
 echo; echo "--- the app"
-cat "$OUT"/data/*.log 2>/dev/null || true
+cp ~/Library/Logs/OpenWhisper.log "$OUT/" && cat "$OUT/OpenWhisper.log"
 cat "$OUT/app.log"
 exit "$RESULT"
