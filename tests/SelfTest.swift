@@ -182,13 +182,14 @@ enum SelfTest {
         section("Messages")
         let failures: [Dictation.Failure] = [
             .notSetUp, .microphoneNotAllowed, .microphoneAsked, .noMicrophone, .microphoneFailed("x"), .microphoneMuted,
-            .keyRefused, .relayMissing, .offline, .gemini("x"), .quota, .noText, .server(500),
+            .keyRefused, .relayMissing, .offline, .gemini("x"), .googleAway, .quota, .noText, .server(500),
         ]
         check(failures.allSatisfy { !FailureText($0).title.isEmpty && !FailureText($0).detail.isEmpty && !FailureText($0).button.isEmpty },
               "every failure says what to do")
         check(Dictation.failure(from: LiveError.refused(status: 403)) == .keyRefused, "403 is about the key")
         check(Dictation.failure(from: LiveError.refused(status: 404)) == .relayMissing, "404 is about the extension")
         check(Dictation.failure(from: LiveError.rejected(code: "gemini_quota", message: "x")) == .quota, "a used-up quota has its own words")
+        check(Dictation.failure(from: LiveError.rejected(code: "gemini_unreachable", message: "x")) == .googleAway, "Google away is not the same as Google refusing")
         check(Dictation.failure(from: LiveError.timeout) == .offline, "silence is about the network")
         check(Inserter.Field(isKnown: true, before: "a").needsSpace(before: "Hallo"), "a space between two words")
         check(!Inserter.Field(isKnown: true, before: " ").needsSpace(before: "Hallo"), "not after a space")

@@ -39,6 +39,8 @@ final class Dictation: ObservableObject {
         case relayMissing
         case offline
         case gemini(String)
+        /// LiteLLM answers, but Google does not.
+        case googleAway
         case quota
         case server(Int)
         /// There was speech, and no text came back.
@@ -59,7 +61,7 @@ final class Dictation: ObservableObject {
         /// Worth sending again without saying it again.
         var canRetry: Bool {
             switch self {
-            case .keyRefused, .relayMissing, .offline, .gemini, .quota, .server, .noText: return true
+            case .keyRefused, .relayMissing, .offline, .gemini, .googleAway, .quota, .server, .noText: return true
             default: return false
             }
         }
@@ -237,9 +239,10 @@ final class Dictation: ObservableObject {
         live.reset()
 
         let verbatim = preferences.verbatim
+        let english = preferences.language.id.hasPrefix("en")
         // The take holds the utterance, so the utterance must not hold it.
         utterance.onPreview = { [weak self, weak take] text in
-            let shown = verbatim ? text : Tidy.preview(text)
+            let shown = verbatim ? text : Tidy.preview(text, english: english)
             DispatchQueue.main.async {
                 guard let self, let take, self.current === take, self.phase != .idle || !take.isRevealed else { return }
                 self.live.show(shown)
@@ -294,13 +297,14 @@ final class Dictation: ObservableObject {
     private func reveal(_ take: Take) {
         guard !take.isRevealed else { return }
         take.isRevealed = true
+        let prepared = Date().timeIntervalSince(take.began) * 1_000
         Stage.shared.moveToCurrentScreen()
         startedAt = take.began
         phase = .listening(handsFree: take.handsFree)
         Sounds.start()
         // After the views have been built, so this is what the eye sees.
         DispatchQueue.main.async {
-            Log.write(String(format: "bar shown after %.0f ms", Date().timeIntervalSince(take.began) * 1_000))
+            Log.write(String(format: "bar shown after %.0f ms, %.0f of them before drawing", Date().timeIntervalSince(take.began) * 1_000, prepared))
         }
         clock?.invalidate()
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -526,6 +530,7 @@ final class Dictation: ObservableObject {
             if status == 404 { return .relayMissing }
             return .server(status)
         case .rejected(LiveError.quota, _): return .quota
+        case .rejected("gemini_unreachable", _): return .googleAway
         case .rejected(_, let message): return .gemini(message)
         case .unreachable, .dropped, .timeout: return .offline
         }

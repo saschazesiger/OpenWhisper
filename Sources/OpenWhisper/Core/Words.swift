@@ -148,17 +148,20 @@ enum Tidy {
         "uh", "uhm", "erm", "euh",
     ]
 
-    static func isFiller(_ word: String) -> Bool { fillers.contains(Words.key(word)) }
+    static func isFiller(_ word: String, english: Bool = false) -> Bool {
+        let key = Words.key(word)
+        return fillers.contains(key) || (english && (key == "um" || key == "umm"))
+    }
 
     /// Without filler sounds. Nothing else is touched.
-    static func fillersRemoved(_ text: String) -> String {
-        rebuild(Words.split(text).filter { !isFiller($0.text) }, from: text)
+    static func fillersRemoved(_ text: String, english: Bool = false) -> String {
+        rebuild(Words.split(text).filter { !isFiller($0.text, english: english) }, from: text)
     }
 
     /// Without filler sounds and without stuttered repetitions.
-    static func preview(_ text: String) -> String {
+    static func preview(_ text: String, english: Bool = false) -> String {
         var result: [Words.Piece] = []
-        for item in Words.split(text) where !isFiller(item.text) {
+        for item in Words.split(text) where !isFiller(item.text, english: english) {
             if let last = result.last, item.breaks == 0, !item.isGlued,
                Words.key(last.text) == Words.key(item.text),
                // "die, die" is grammar. "die die" is a stutter.

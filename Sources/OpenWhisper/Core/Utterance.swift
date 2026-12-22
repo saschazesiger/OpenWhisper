@@ -216,7 +216,7 @@ final class Utterance: @unchecked Sendable {
     private func conclude(with error: LiveError) {
         if let doubted {
             // The second pass was only a check. The first one heard it all.
-            deliver(Outcome(text: Tidy.fillersRemoved(doubted.heard), heard: doubted.heard,
+            deliver(Outcome(text: tidied(doubted.heard), heard: doubted.heard,
                             doubt: doubted.doubt))
             return
         }
@@ -267,18 +267,22 @@ final class Utterance: @unchecked Sendable {
         }
 
         let heard = doubted?.heard ?? text.heard
-        var words = Tidy.fillersRemoved(text.finished)
+        var words = tidied(text.finished)
         // Even the word-for-word pass can fall short of what was heard live.
         // Smaller differences are for the better: this pass heard it all in
         // one piece.
         if let doubt = Plausibility.doubt(heard: heard, cleaned: words), doubt != .obeyed {
-            words = Tidy.fillersRemoved(heard)
+            words = tidied(heard)
         }
-        if settings.mode == .verbatim, !text.finished.isEmpty, words == Tidy.fillersRemoved(text.finished) {
+        if settings.mode == .verbatim, !text.finished.isEmpty, words == tidied(text.finished) {
             // The user asked for every word, fillers included.
             words = text.finished
         }
         deliver(Outcome(text: words, heard: heard, doubt: doubted?.doubt))
+    }
+
+    private func tidied(_ text: String) -> String {
+        Tidy.fillersRemoved(text, english: settings.languages.first?.hasPrefix("en") == true)
     }
 
     private func deliver(_ outcome: Outcome) {

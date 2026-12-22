@@ -55,6 +55,7 @@ enum CoreTests {
         check(chinese.map(\.text) == ["我", "们", "明", "天", "见。", "OK", "好", "的"], "Chinese is split into characters", "\(chinese)")
         check(chinese.map(\.isGlued) == [false, true, true, true, true, false, false, true], "which stay together")
         check(Tidy.preview("谢谢你") == "谢谢你" && Tidy.fillersRemoved("我们明天见。 OK 好的") == "我们明天见。 OK 好的", "and are put together again unchanged")
+        check(Tidy.preview("um could you", english: true) == "could you" && Tidy.preview("um zehn Uhr") == "um zehn Uhr", "“um” is a filler in English only")
         check(Words.key("große") == Words.key("grosse"), "ß and ss are the same")
         check(Words.split("").isEmpty && Words.split(" \n ").isEmpty, "empty text has no words")
 

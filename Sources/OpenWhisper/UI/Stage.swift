@@ -83,23 +83,6 @@ final class Stage {
             })
         moveToCurrentScreen()
         panel.orderFrontRegardless()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { Self.warmUp() }
-    }
-
-    /// Draws the card once where nobody sees it. Whatever macOS prepares for
-    /// the very first drawing is then ready when the key goes down.
-    private static func warmUp() {
-        guard !Dictation.shared.phase.isBusy else { return }
-        let view = NSHostingView(rootView: VStack {
-            LiveCard(phase: .listening(handsFree: true), link: .live, startedAt: Date())
-            WaveBars(source: .voice, count: 9, barWidth: 3.4, gap: 3, height: 34)
-        }
-        .environmentObject(Preferences.shared)
-        .environmentObject(StageModel.shared)
-        .environment(\.colorScheme, .dark))
-        view.frame = CGRect(origin: .zero, size: size)
-        view.layoutSubtreeIfNeeded()
-        if let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) { view.cacheDisplay(in: view.bounds, to: picture) }
     }
 
     static func makePanel() -> NSPanel {
@@ -180,7 +163,7 @@ final class Stage {
         case .notSetUp: MainWindow.shared.startSetup(at: .connection)
         case .microphoneNotAllowed, .microphoneAsked: Permissions.openMicrophoneSettings()
         case .noMicrophone, .microphoneFailed, .microphoneMuted: Permissions.openSoundSettings()
-        case .keyRefused, .relayMissing, .offline, .gemini, .quota, .server, .noText: MainWindow.shared.open(.connection)
+        case .keyRefused, .relayMissing, .offline, .gemini, .googleAway, .quota, .server, .noText: MainWindow.shared.open(.connection)
         case .nothingHeard, .tooShort: break
         }
     }

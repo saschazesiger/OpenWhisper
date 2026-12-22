@@ -28,7 +28,7 @@ UI/        the bar, the card, the window.
   it, faster than real time. Speaking goes on meanwhile.
 - **The final text looks wrong.** SMART understands spoken commands such as "delete that". Useful,
   until it follows a sentence that was meant to be written down. `Plausibility` compares the result
-  with the preview. If it is empty, far too short, or its end is missing, the recording is sent once
+  with the preview, word by word. If a stretch, the end or a command is missing, the recording is sent once
   more in the VERBATIM mode, and that wording is used.
 - **Nothing helps.** The recording is saved, and the home page offers to send it again.
 

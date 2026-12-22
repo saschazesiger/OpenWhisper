@@ -12,7 +12,7 @@ enum Demo {
     static var icon: NSImage? { isOn ? NSImage(contentsOfFile: "assets/AppIcon.icns") : nil }
 
     static let spoken = tr(
-        "um could you move the meeting with Sandra from Tuesday no Wednesday to two in the afternoon and uh tell her the budget is approved",
+        "could you move the meeting with Sandra from Tuesday no Wednesday to two in the afternoon and tell her the budget is approved",
         "ähm kannst du bitte das Meeting mit Sandra von Dienstag nein Mittwoch auf vierzehn Uhr verschieben und äh ihr sagen dass das Budget bewilligt ist")
     static let lastText = tr(
         "Could you move the meeting with Sandra to Wednesday at 2 p.m. and tell her the budget is approved?",

@@ -315,6 +315,11 @@ struct FailureText {
             title = tr("Gemini refused the dictation", "Gemini hat das Diktat abgelehnt")
             detail = why.prefix(160) + " " + saved
             button = connection
+        case .googleAway:
+            title = tr("Your server does not reach Google", "Dein Server erreicht Google nicht")
+            detail = tr("LiteLLM answers, but Gemini does not. Often this passes by itself. \(saved)",
+                        "LiteLLM antwortet, Gemini aber nicht. Oft geht das von selbst vorbei. \(saved)")
+            button = connection
         case .quota:
             title = tr("Google's quota is used up", "Das Kontingent bei Google ist aufgebraucht")
             detail = tr("The free tier has limits per minute and per day. Try again later, or switch on billing in Google AI Studio. \(saved)",
