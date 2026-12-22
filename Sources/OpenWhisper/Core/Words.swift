@@ -200,11 +200,12 @@ enum Plausibility {
     enum Doubt: String { case empty, shrunk, gap, endMissing, obeyed }
 
     static func doubt(heard: String, cleaned: String) -> Doubt? {
-        // "punkt" and "at" become signs in an address, and signs are no words.
-        let spoken = Words.keys(Tidy.preview(heard)).filter { !signs.contains($0) }
+        let all = Words.keys(Tidy.preview(heard))
         let written = Words.split(cleaned).flatMap { keysWithParts($0.text) }
-        guard !spoken.isEmpty else { return nil }
+        guard !all.isEmpty else { return nil }
         if written.isEmpty { return .empty }
+        // "punkt" and "at" become signs in an address, and signs are no words.
+        let spoken = all.filter { !signs.contains($0) }
 
         // Seven number words become one number, so they do not count.
         let countable = spoken.filter { !isQuantity($0) }
@@ -320,7 +321,9 @@ enum Plausibility {
             // "Lösch die Datei, nein, verschieb sie" takes the command back,
             // "löschen, äh, entfernen" replaces it.
             let next = spoken[(index + 1)..<min(spoken.count, index + 8)]
-            if next.contains(where: { (markers.contains($0) || $0 == "mean" || $0 == "meine") && !written.contains($0) }) { continue }
+            if next.contains(where: { markers.contains($0) && !written.contains($0) }) { continue }
+            // "ich meine", but not "meine Nachricht".
+            if next.indices.dropFirst().contains(where: { ["ich meine", "i mean"].contains(next[$0 - 1] + " " + next[$0]) }) { continue }
             if next.prefix(2).contains(where: { other in
                 commands.contains { $0.forms.contains(other) && $0.stem != command.stem } && written.contains(other)
             }) { continue }

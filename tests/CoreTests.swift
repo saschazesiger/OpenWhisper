@@ -182,6 +182,8 @@ enum CoreTests {
              "Die Präsentation für den Vorstand ist fertig und liegt im Ordner.", "nor is “im Moment”"),
             ("die Offerte beläuft sich auf zwölftausendfünfhundert Franken", "Die Offerte beläuft sich auf.", "the price is missing"),
             ("streich bitte die Wand im Wohnzimmer an der Strasse", "Die Wand im Wohnzimmer an der Strasse.", "“Strasse” does not contain “streich”"),
+            ("Punkt", "", "a sign alone, and nothing came back"),
+            ("lösch bitte meine letzte Nachricht und schreib Sandra dass wir morgen kommen", "Schreib Sandra, dass wir morgen kommen.", "“meine” is not “ich meine”"),
             ("ruf bitte Sandra zurück", "Okay.", "another text altogether"),
             ("bitte ruf mich morgen um acht an", "Bitte.", "one word of a short sentence"),
             ("du erreichst mich am besten unter null sieben neun eins zwei drei vier", "Du erreichst mich am besten unter.", "the phone number is missing"),
