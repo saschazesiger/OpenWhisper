@@ -145,11 +145,14 @@ enum LaunchAtLogin {
         SMAppService.mainApp.status == .enabled
     }
 
-    /// Returns the error text if macOS refused, nil on success.
+    /// Returns why it did not work, nil on success.
     @discardableResult
     static func set(_ enabled: Bool) -> String? {
+        guard !Preferences.isTrial else { return nil }
         // Started from the disk image: the entry would soon point at nothing.
-        guard !Preferences.isTrial, !(enabled && Place.isTemporary) else { return nil }
+        if enabled, Place.isTemporary {
+            return tr("Move OpenWhisper to the Applications folder first.", "Beweg OpenWhisper zuerst in den Programme-Ordner.")
+        }
         do {
             if enabled {
                 if SMAppService.mainApp.status != .enabled { try SMAppService.mainApp.register() }

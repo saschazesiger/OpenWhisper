@@ -36,9 +36,10 @@ internal sealed record SpokenLanguage(string Id, string Name)
 
     public static SpokenLanguage OfSystem(IReadOnlyList<string> preferred)
     {
-        if (preferred.Count == 0 || preferred[0].Length < 2) return Automatic;
-        var first = preferred[0].Substring(0, 2).ToLowerInvariant();
-        return All.FirstOrDefault(language => language.Id.StartsWith(first, StringComparison.Ordinal)) ?? Automatic;
+        if (preferred.Count == 0) return Automatic;
+        // The whole code: Filipino is "fil", and its first two letters are Finnish.
+        var first = preferred[0].Split('-')[0].ToLowerInvariant();
+        return All.FirstOrDefault(language => language.Id.StartsWith(first + "-", StringComparison.Ordinal)) ?? Automatic;
     }
 }
 

@@ -28,10 +28,15 @@ internal static class Disk
     private static readonly SerialQueue queue = new();
     private static readonly UTF8Encoding utf8 = new(false);
 
-    /// The text is made in the background, too.
-    public static void Write(string path, Func<string> text) => queue.PostQuietly(() =>
+    /// The text is made in the background, too. `then` only happens when it
+    /// has arrived on the disk.
+    public static void Write(string path, Func<string> text, Action? then = null) => queue.PostQuietly(() =>
     {
-        try { WriteWhole(path, utf8.GetBytes(text())); }
+        try
+        {
+            WriteWhole(path, utf8.GetBytes(text()));
+            then?.Invoke();
+        }
         catch (Exception error) { Log.Write($"{System.IO.Path.GetFileName(path)} could not be written: {error.GetType().Name}"); }
     });
 

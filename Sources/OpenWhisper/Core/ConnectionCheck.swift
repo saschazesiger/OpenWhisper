@@ -49,6 +49,15 @@ enum ConnectionProblem: Equatable {
         case .noWebSocket, .liveFailed: return .live
         }
     }
+
+    /// Says something about the network right now and nothing about the
+    /// connection: it works again as soon as the other side is back.
+    var isPassing: Bool {
+        switch self {
+        case .noAnswer, .hostNotFound, .geminiUnreachable, .serverError: return true
+        default: return false
+        }
+    }
 }
 
 enum ConnectionCheck {

@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MenuBar.shared.install()
         Log.startup()
         Dictation.shared.attach()
+        History.shared.tidyUpEveryHour()
         Stage.shared.install()
 
         if Preferences.isTrial { return }
@@ -40,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         Dictation.shared.saveOpenTakes()
+        ConnectionModel.shared.leave()
         Inserter.giveBack()
         History.shared.flush()
         Log.flush()

@@ -171,16 +171,21 @@ internal static class Make
 
     public static Row Toggle(string title, string? help, Func<bool> get, Action<bool> set)
     {
-        var toggle = new Switch { IsChecked = get() };
+        var isOn = get();
+        var toggle = new Switch { IsChecked = isOn };
         AutomationProperties.SetName(toggle, title);
-        toggle.Click += (_, _) => set(toggle.IsChecked == true);
-        var row = new Row(title, help, toggle) { Refresh = () => toggle.IsChecked = get() };
-        // The words are part of the switch.
-        row.Words.MouseLeftButtonUp += (_, _) =>
+        // Not by its click: a screen reader switches without one.
+        void Follow(object sender, RoutedEventArgs e)
         {
-            toggle.IsChecked = toggle.IsChecked != true;
-            set(toggle.IsChecked == true);
-        };
+            if (toggle.IsChecked == isOn) return;
+            isOn = !isOn;
+            set(isOn);
+        }
+        toggle.Checked += Follow;
+        toggle.Unchecked += Follow;
+        var row = new Row(title, help, toggle) { Refresh = () => toggle.IsChecked = isOn = get() };
+        // The words are part of the switch.
+        row.Words.MouseLeftButtonUp += (_, _) => toggle.IsChecked = toggle.IsChecked != true;
         return row;
     }
 }

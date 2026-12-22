@@ -57,6 +57,7 @@ internal static class App
         stage = new Stage();
         Dictation.Shared.Attach();
         Log.Startup();
+        History.Shared.Attach();
 
         // Tests bring their own keys and need no introduction.
         if (Runtime.IsTest) return;

@@ -52,7 +52,7 @@ struct SettingsPage: View {
                     RowLabel(title: tr("Start at login", "Beim Anmelden starten"), help: loginProblem)
                 }
                 Toggle(tr("Keep history", "Verlauf behalten"), isOn: $preferences.keepHistory)
-                if !history.entries.isEmpty {
+                if saved > 0 {
                     Button(tr("Delete history …", "Verlauf löschen …")) { asksToClear = true }
                 }
             } footer: {
@@ -67,8 +67,7 @@ struct SettingsPage: View {
             startsAtLogin = LaunchAtLogin.isEnabled
         }
         .onChange(of: preferences.microphone) { Recorder.shared.prepare(microphone: $0) }
-        .confirmationDialog(tr("Delete all \(history.entries.count) dictations?", "Alle \(history.entries.count) Diktate löschen?"),
-                            isPresented: $asksToClear) {
+        .confirmationDialog(clearQuestion, isPresented: $asksToClear) {
             Button(tr("Delete", "Löschen"), role: .destructive) { history.clear() }
         } message: {
             Text(tr("This cannot be undone.", "Das lässt sich nicht rückgängig machen."))
@@ -86,6 +85,13 @@ struct SettingsPage: View {
                 Text(tr("Not connected", "Nicht verbunden")).tag(preferences.microphone)
             }
         }
+    }
+
+    /// What "Delete history" deletes: texts, and recordings that never became one.
+    private var saved: Int { history.entries.count + history.unsent.count }
+
+    private var clearQuestion: String {
+        saved == 1 ? tr("Delete the dictation?", "Das Diktat löschen?") : tr("Delete all \(saved) dictations?", "Alle \(saved) Diktate löschen?")
     }
 
     private var removesFillers: Binding<Bool> {

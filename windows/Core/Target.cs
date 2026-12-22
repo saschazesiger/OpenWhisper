@@ -63,6 +63,9 @@ internal abstract record Target
     /// The connection was answered with an HTTP status instead of a WebSocket.
     public LiveError Refusal(int status)
     {
+        // From a proxy on the way, which wants a name and a password. Nobody
+        // behind it has seen the key.
+        if (status == 407) return LiveError.Unreachable("The proxy wants a sign-in (HTTP 407).");
         if (this is not Google) return LiveError.Refused(status);
         var code = status == 429 ? LiveError.Quota
             : status is >= 400 and < 500 ? LiveError.RefusedByGoogle : LiveError.GoogleAway;

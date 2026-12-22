@@ -432,7 +432,7 @@ internal sealed class Dictation
             // Something in Windows went wrong while inserting. The text is in
             // hand, so it goes where it can always be found.
             Log.Write($"inserting failed: {error.GetType().Name} 0x{error.HResult:X8}");
-            if (outcome is { Text.Length: > 0 }) Inserter.Copy(outcome.Text);
+            if (outcome is { Text.Length: > 0 }) _ = Inserter.Copy(outcome.Text);
             Ended(take);
         }
     }
@@ -466,7 +466,6 @@ internal sealed class Dictation
             }
             return;
         }
-        if (saved is not null) History.Shared.Discard(saved);
         LastText = text;
         if (current == take) Live.Finish(text);
 
@@ -475,9 +474,9 @@ internal sealed class Dictation
         // In the app's own window there is no text to continue, except where
         // dictation is being tried out.
         var isAtHome = front.IsOurs && (take.IsFromWindow || !TextField.IsHere);
-        var result = InsertResult.Copied;
+        InsertResult result;
         if (Preferences.Shared.AutoPaste && !isAtHome) result = await Inserter.Insert(text);
-        else Inserter.Copy(text);
+        else result = await Inserter.Copy(text) ? InsertResult.Copied : InsertResult.Failed;
 
         // It is only for the history. A slow disk may keep it.
         var app = await Task.WhenAny(name, Task.Delay(400)) == name && !name.IsFaulted ? await name : null;
@@ -485,6 +484,15 @@ internal sealed class Dictation
         open.Remove(take);
         History.Shared.Add(new Entry(take.Date, take.Length, text, Differs(outcome.Heard, text) ? outcome.Heard : null,
                                      result == InsertResult.Inserted ? app : null));
+        // Not a moment sooner either: until here a recording that is sent
+        // again is all there is of it on the disk. Without a history and on
+        // no clipboard it still is.
+        if (saved is not null && (result != InsertResult.Failed || Preferences.Shared.KeepHistory)) History.Shared.Discard(saved);
+        if (result == InsertResult.Failed)
+        {
+            Report(new Failure(FailureKind.ClipboardBusy, text), take, null);
+            return;
+        }
         if (result == InsertResult.Elevated)
         {
             Report(new Failure(FailureKind.ElevatedWindow), take, null);
@@ -502,9 +510,17 @@ internal sealed class Dictation
     {
         if (take.IsCancelled) return;
         Log.Write($"failed after {take.Length:0} s: {failure.ForLog}");
+        Doubt(failure);
         var kept = saved ?? History.Shared.Keep(take.Utterance.Pcm);
         open.Remove(take);
         Report(failure, take, kept);
+    }
+
+    /// The connection was fine once, and is not any more. The form must not
+    /// open with a tick then, but with another check.
+    private static void Doubt(Failure failure)
+    {
+        if (failure.Kind is FailureKind.KeyRefused or FailureKind.RelayMissing or FailureKind.Gemini) Preferences.Shared.IsVerified = false;
     }
 
     /// Shows what went wrong, at once or as soon as nobody is speaking.
@@ -591,19 +607,37 @@ internal sealed class Dictation
         {
             var outcome = await utterance.Finish();
             if (outcome.Text.Length == 0) return new Failure(FailureKind.NoText);
-            History.Shared.Discard(saved);
             LastText = outcome.Text;
-            Inserter.Copy(outcome.Text);
+            // Without a history the recording is all there is, so it stays
+            // until the text is somewhere.
+            if (!await Inserter.Copy(outcome.Text) && !Preferences.Shared.KeepHistory) return new Failure(FailureKind.ClipboardBusy);
+            History.Shared.Discard(saved);
             History.Shared.Add(new Entry(saved.Date, saved.Duration, outcome.Text,
                                          Differs(outcome.Heard, outcome.Text) ? outcome.Heard : null));
             return null;
         }
-        catch (Exception error) { return await Diagnose(error); }
+        catch (Exception error)
+        {
+            var failure = await Diagnose(error);
+            Doubt(failure);
+            return failure;
+        }
         finally
         {
             resending.Remove(saved.Id);
             Changed?.Invoke();
         }
+    }
+
+    /// "Copy" on the bar: the text that did not get to the clipboard before.
+    public async void Copy(string text)
+    {
+        var isCopied = await Inserter.Copy(text);
+        // Somebody speaks again, or something else has to be told.
+        if (Phase.Kind != PhaseKind.Idle) return;
+        if (!isCopied) { Fail(new Failure(FailureKind.ClipboardBusy, text)); return; }
+        Set(Phase.Done(new Receipt(Words.Count(text), null, Inserted: false)));
+        RestAfter(3.2);
     }
 
     public bool IsResending(UnsentTake take) => resending.Contains(take.Id);

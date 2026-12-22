@@ -55,6 +55,9 @@ internal abstract class FloatingWindow : Window
 
     private static IntPtr Refuse(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        // A screen reader that presses a button brings its window to the front,
+        // against the wish of the window. The text would go nowhere then.
+        if (message == Native.WM_ACTIVATE && ((long)wParam & 0xFFFF) != 0) Ui.Post(AppMenu.GiveBack);
         if (message != Native.WM_MOUSEACTIVATE) return IntPtr.Zero;
         handled = true;
         return new IntPtr(Native.MA_NOACTIVATE);
@@ -164,12 +167,16 @@ internal sealed class Stage
         Theme.Changed += Update;
 
         // The bar belongs to the screen people are working on.
-        onForeground = (_, _, _, _, _, _, _) =>
+        onForeground = (_, _, window, _, _, _, _) =>
         {
+            // Only for a moment, see `Refuse`.
+            if (window == bar.Handle || window == card.Handle) return;
+            AppMenu.Remember(window);
             AppMenu.Leave();
             if (!dictation.Phase.IsBusy) Move();
             Look();
         };
+        AppMenu.Remember(Native.GetForegroundWindow());
         Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, onForeground, 0, 0, Native.WINEVENT_OUTOFCONTEXT);
         SystemEvents.DisplaySettingsChanged += (_, _) => Ui.Post(() => { place = default; Move(); });
         SystemEvents.UserPreferenceChanged += (_, change) =>
@@ -210,7 +217,7 @@ internal sealed class Stage
         var isNew = (showsCard && !card.IsVisible) || (showsBar && !bar.IsVisible);
         if (showsCard && !card.IsVisible) card.Show();
         // Not while the card is still fading away.
-        if (!showsCard && card.IsVisible && isIdle) card.Hide();
+        if (!showsCard && card.IsVisible && isIdle && !parts.Card.IsFading) card.Hide();
         if (showsBar && !bar.IsVisible) bar.Show();
         if (!showsBar && bar.IsVisible) bar.Hide();
         // The bar lies on top of its own shadow, whichever came last.
@@ -283,6 +290,7 @@ internal sealed class Stage
             case FailureKind.Quota:
             case FailureKind.Server:
             case FailureKind.NoText: MainWindow.Open(Section.Connection); break;
+            case FailureKind.ClipboardBusy: dictation.Copy(failure.Detail ?? ""); break;
         }
     }
 

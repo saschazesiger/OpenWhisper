@@ -86,6 +86,11 @@ internal sealed class FailureText
                 Tr("It runs as administrator. The text is on the clipboard, paste it with Ctrl+V.",
                    "Es läuft als Administrator. Der Text liegt in der Zwischenablage, füg ihn mit Strg+V ein."),
                 "OK"),
+            FailureKind.ClipboardBusy => (
+                Tr("The clipboard is in use", "Die Zwischenablage ist belegt"),
+                Tr("Another app does not let go of it, so the text did not get there.",
+                   "Eine andere App gibt sie nicht frei, darum kam der Text nicht an."),
+                Tr("Copy", "Kopieren")),
             _ => (
                 Tr($"The server reports error {failure.Status}", $"Der Server meldet Fehler {failure.Status}"),
                 saved,

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -68,6 +69,8 @@ internal static partial class CoreTests
         Card();
         Waves();
         Languages();
+        History();
+        FilesInUse();
         Queue();
     }
 
@@ -407,6 +410,10 @@ internal static partial class CoreTests
         Check(new[] { 400, 401, 403, 404 }.All(status => Code(google.Refusal(status)) == "gemini_refused"), "other 4xx are a refusal");
         Check(new[] { 302, 500, 503 }.All(status => Code(google.Refusal(status)) == "gemini_unreachable"), "the rest is Google's own trouble");
         Check(own.Refusal(403) == LiveError.Refused(403), "a server's status stays a status");
+        Check(google.Refusal(407).Kind == LiveErrorKind.Unreachable && own.Refusal(407).Kind == LiveErrorKind.Unreachable, "407 comes from a proxy and says nothing about the key");
+        var passing = new[] { ProblemKind.NoAnswer, ProblemKind.HostNotFound, ProblemKind.GeminiUnreachable, ProblemKind.ServerError };
+        var lasting = new[] { ProblemKind.GeminiKeyRefused, ProblemKind.KeyRefused, ProblemKind.RelayMissing, ProblemKind.NotLiteLLM };
+        Check(passing.All(kind => new ConnectionProblem(kind).IsPassing) && !lasting.Any(kind => new ConnectionProblem(kind).IsPassing), "being offline says nothing about the key either");
 
         Check(new[] { 1003, 1007, 1008 }.All(code => Code(google.Closing(code, "")) == "gemini_refused"), "refused after connecting");
         Check(new[] { 1002, 1009, 1011, 4000 }.All(code => Code(google.Closing(code, "x")) == "gemini_unreachable"), "broken off by Google");
@@ -519,8 +526,64 @@ internal static partial class CoreTests
         Section("Languages");
         Check(SpokenLanguage.OfSystem(new[] { "de-CH", "en" }).Id == "de-DE", "a Swiss computer speaks German");
         Check(SpokenLanguage.OfSystem(new[] { "xx" }).Id == "" && SpokenLanguage.OfSystem(Array.Empty<string>()).Id == "", "an unknown one is automatic");
+        Check(SpokenLanguage.OfSystem(new[] { "fil-PH" }).Id == "" && SpokenLanguage.OfSystem(new[] { "kok-IN" }).Id == "", "Filipino is not Finnish, Konkani not Korean");
+        Check(SpokenLanguage.OfSystem(new[] { "fi-FI" }).Id == "fi-FI" && SpokenLanguage.OfSystem(new[] { "fi" }).Id == "fi-FI"
+            && SpokenLanguage.OfSystem(new[] { "zh-Hant-TW" }).Id == "zh-CN", "with and without a region or a script");
         Check(SpokenLanguage.Find("fr-FR").Name == "Français" && SpokenLanguage.Find("?") == SpokenLanguage.Automatic, "found by its code");
         Check(SpokenLanguage.All.Select(language => language.Id).Distinct().Count() == SpokenLanguage.All.Count, "no duplicates");
+    }
+
+    private static void History()
+    {
+        Section("History");
+        var now = new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc);
+        Entry Said(string text, double hoursAgo) => new(now.AddHours(-hoursAgo), 2, text);
+        var old = new[] { Said("b", 2), Said("a", 3) };
+        var all = Archive.Merge(new[] { Said("c", 1), old[0] }, old);
+        Check(Same(all.Select(entry => entry.Text), "c", "b", "a"), "two halves become one, nothing twice", string.Join(" ", all));
+        var full = new Entry(now, 1.5, "Zwei", "äh zwei", "Word");
+        Check(Archive.Decode(Archive.Encode(new[] { full })).Single() == full, "written and read again it is the same");
+        foreach (var broken in new[] { "", "{}", "[{\"text\":1}]", "[{\"text\":\"a\",\"date\":\"x\",\"duration\":1}]" })
+        {
+            var isRefused = false;
+            try { Archive.Decode(broken); } catch (FormatException) { isRefused = true; }
+            Check(isRefused, "not a history: " + broken);
+        }
+
+        UnsentTake Kept(double days, double seconds = 10) => new(days + ".pcm", now.AddDays(-days), seconds);
+        var takes = new[] { Kept(0.5), Kept(2), Kept(29), Kept(31) };
+        Check(Same(Archive.Expired(takes, true, now), takes[3]), "an unsent recording goes after a month");
+        Check(Same(Archive.Expired(takes, false, now), takes[1], takes[2], takes[3]), "without a history after a day");
+        var large = new[] { Kept(0.1, 9_000), Kept(0.2, 9_000), Kept(0.3) };
+        Check(Same(Archive.Expired(large, true, now), large[1], large[2]), "and the oldest first when they take up too much room");
+    }
+
+    /// What is on the disk may only be written over once it has been read.
+    private static void FilesInUse()
+    {
+        Section("Files somebody else holds");
+        var folder = Path.Combine(Path.GetTempPath(), "OpenWhisper-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var file = Path.Combine(folder, "a.json");
+            var aside = Path.Combine(folder, "aside.json");
+            static string Understand(string text) => text == "broken" ? throw new FormatException() : text;
+            Check(OwnFile.Load(file, aside, Understand, out _) == FileState.Missing, "a first start has no file");
+            File.WriteAllText(file, "möglich");
+            Check(OwnFile.Load(file, aside, Understand, out var text) == FileState.Read && text == "möglich", "it is read", text ?? "");
+            using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Check(OwnFile.Load(file, aside, Understand, out text, attempts: 2) == FileState.Held && text is null, "a locked one is known to be unknown");
+            Check(File.ReadAllText(file) == "möglich" && !File.Exists(aside), "and stays where it is");
+            var other = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            Task.Delay(250).ContinueWith(_ => other.Dispose());
+            Check(OwnFile.Load(file, aside, Understand, out text, attempts: 25) == FileState.Read && text == "möglich", "a short lock is waited for");
+            File.WriteAllText(file, "broken");
+            File.WriteAllText(aside, "from before");
+            Check(OwnFile.Load(file, aside, Understand, out _) == FileState.PutAside && !File.Exists(file)
+                && File.ReadAllText(aside) == "broken", "a broken one is put aside");
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     private static void Queue()

@@ -10,6 +10,8 @@ internal enum InsertResult
     Copied,
     /// The same, because the app in front runs as administrator.
     Elevated,
+    /// Not even that: another app kept the clipboard for itself.
+    Failed,
 }
 
 /// Puts the text where the cursor is.
@@ -23,16 +25,14 @@ internal static class Inserter
     private static (Board.Content Content, uint Number)? borrowed;
     private static double lastPress = double.NegativeInfinity;
 
-    public static void Copy(string text)
+    /// False: another app does not let go of the clipboard, and what was on it
+    /// is still there.
+    public static async Task<bool> Copy(string text)
     {
         borrowed = null;
-        _ = CopyNow(text);
-    }
-
-    private static async Task CopyNow(string text)
-    {
-        borrowed = null;
-        if (!await Board.Write(text, isPassing: false)) Log.Write("another app keeps the clipboard for itself");
+        if (await Board.Write(text, isPassing: false)) return true;
+        Log.Write("another app keeps the clipboard for itself");
+        return false;
     }
 
     public static async Task<InsertResult> Insert(string text)
@@ -42,9 +42,9 @@ internal static class Inserter
         if (pause > 0) await Task.Delay(TimeSpan.FromSeconds(pause));
 
         var front = FrontApp.Current();
-        if (Demo.IsOn || SystemWindow.IsLocked || front.Window == IntPtr.Zero || front.IsElevated)
+        if (Demo.IsOn || SystemWindow.IsLocked || front.Window == IntPtr.Zero || front.IsElevated || FrontApp.IsTaskbar(front.Window))
         {
-            await CopyNow(text);
+            if (!await Copy(text)) return InsertResult.Failed;
             return front.IsElevated ? InsertResult.Elevated : InsertResult.Copied;
         }
         var started = Clock.Now;
@@ -65,7 +65,7 @@ internal static class Inserter
         if (!await Board.Write(text, isPassing: saved is not null))
         {
             Log.Write("another app keeps the clipboard for itself");
-            return InsertResult.Copied;
+            return InsertResult.Failed;
         }
         var ours = Board.Number;
         if (saved is not null) borrowed = (saved, ours);

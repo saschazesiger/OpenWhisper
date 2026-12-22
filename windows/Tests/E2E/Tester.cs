@@ -373,7 +373,12 @@ internal sealed class Tester : Form
         StartGoogle();
         await Network.WaitFor(GooglePort, 20);
         // One way with a screen reader, the other with the mouse.
+        // Windows lends the bar the keyboard for a moment when a screen reader
+        // presses a button. What counts is that it comes back.
+        guard.Stop();
         if (again != null && (isDirect || !await again.Invoke())) Hands.Click(again.Middle);
+        Check(await Until(() => HasKeyboard, 1), "the keyboard stays where it was", Windows.TitleInFront());
+        guard.Start();
         Check(await TextIs(Expected, 10) != null, "and the second try brings the text", paper.Text);
         Hands.Move(new Point(Left + 200, Top + 200));
         Check(await Until(() => Unsent().Length == before, 3), "after which the recording is deleted", Unsent().Length.ToString());

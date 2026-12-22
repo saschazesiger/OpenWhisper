@@ -22,6 +22,9 @@ final class ConnectionModel: ObservableObject {
     /// Counts the checks, so that a late answer to an old one is ignored.
     private var run = 0
     private var waiting: DispatchWorkItem?
+    /// The key fields the user emptied. An empty field alone does not mean
+    /// that: the key that is not in use is only fetched when it is looked at.
+    private var emptied: Set<Keychain.Account> = []
 
     /// A used-up quota is no reason to stop: the key itself is fine.
     var isConnected: Bool { state == .success || state == .failure(.geminiQuota) }
@@ -33,7 +36,16 @@ final class ConnectionModel: ObservableObject {
         googleKey = preferences.googleKey
         server = preferences.server
         apiKey = preferences.apiKey
+        emptied = []
         settle()
+    }
+
+    /// The form is left. Whoever empties a key field and goes wants the key
+    /// gone from this Mac. Not on every keystroke: a field is empty for a
+    /// moment before the next key is pasted, too.
+    func leave() {
+        emptied.forEach(Preferences.shared.forgetKey)
+        emptied = []
     }
 
     /// Freezes a moment for the screenshots.
@@ -48,8 +60,8 @@ final class ConnectionModel: ObservableObject {
     func use(server isServer: Bool) {
         usesServer = isServer
         let preferences = Preferences.shared
-        if isServer, apiKey.isEmpty { apiKey = preferences.storedKey(.server) }
-        if !isServer, googleKey.isEmpty { googleKey = preferences.storedKey(.google) }
+        if isServer, apiKey.isEmpty, !emptied.contains(.server) { apiKey = preferences.storedKey(.server) }
+        if !isServer, googleKey.isEmpty, !emptied.contains(.google) { googleKey = preferences.storedKey(.google) }
         settle()
     }
 
@@ -62,6 +74,7 @@ final class ConnectionModel: ObservableObject {
     func edit(apiKey text: String) {
         guard text != apiKey else { return }
         apiKey = text
+        note(text, .server)
         settle()
     }
 
@@ -70,11 +83,18 @@ final class ConnectionModel: ObservableObject {
         guard text != googleKey else { return }
         let isPasted = abs(text.count - googleKey.count) != 1
         googleKey = text
+        note(text, .google)
         settle()
         guard Self.clean(text).count >= 20, state == .untested else { return }
+        // At once, or the button for checking would flash up in between.
+        if isPasted { check(); return }
         let work = DispatchWorkItem { [weak self] in self?.check() }
         waiting = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (isPasted ? 0 : 1.2), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
+    }
+
+    private func note(_ text: String, _ account: Keychain.Account) {
+        if Self.clean(text).isEmpty { emptied.insert(account) } else { emptied.remove(account) }
     }
 
     /// Every change makes the last result worthless, except when it leads
@@ -102,7 +122,7 @@ final class ConnectionModel: ObservableObject {
     // ------------------------------------------------------------ check
 
     var canCheck: Bool {
-        let isFilled = usesServer ? !server.isEmpty && !apiKey.isEmpty : !googleKey.isEmpty
+        let isFilled = usesServer ? !server.isEmpty && !Self.clean(apiKey).isEmpty : !Self.clean(googleKey).isEmpty
         return isFilled && state != .running
     }
 
@@ -135,7 +155,7 @@ final class ConnectionModel: ObservableObject {
             Log.write("connection check: failed at \(problem.step)")
             let text = ProblemText(problem, usesServer: usesServer)
             announce(text.title + ". " + text.detail)
-            if !isConnected, target == preferences.target { preferences.isVerified = false }
+            if !isConnected, !problem.isPassing, target == preferences.target { preferences.isVerified = false }
         }
         guard isConnected else { return }
 

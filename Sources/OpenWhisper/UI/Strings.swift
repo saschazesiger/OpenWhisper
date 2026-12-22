@@ -6,7 +6,7 @@ import Foundation
 enum Interface {
     static let isGerman: Bool = {
         if let forced = ProcessInfo.processInfo.environment["OPENWHISPER_LANG"] { return forced == "de" }
-        return Locale.preferredLanguages.first?.lowercased().hasPrefix("de") ?? false
+        return SpokenLanguage.ofSystem().id == "de-DE"
     }()
 }
 

@@ -23,7 +23,13 @@ final class Navigation: ObservableObject {
     @Published var isSettingUp = false
     @Published var step = SetupStep.connect
     /// The connection form, opened from the settings.
-    @Published var isConnecting = false
+    @Published var isConnecting = false {
+        // Every way out of the form ends here, also closing the window.
+        didSet { if !isConnecting { ConnectionModel.shared.leave() } }
+    }
+    /// Only a wish, until the setup is done. Kept here, because its last
+    /// step is built anew after every "Back".
+    @Published var startsAtLogin = true
 }
 
 @MainActor

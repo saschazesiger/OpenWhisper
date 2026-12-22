@@ -113,14 +113,31 @@ final class History: ObservableObject {
         return take
     }
 
+    /// The app runs for weeks. A recording has to go on its day, not at the
+    /// next start.
+    func tidyUpEveryHour() {
+        let timer = Timer(timeInterval: 3_600, repeats: true) { _ in
+            MainActor.assumeIsolated { History.shared.tidyUp() }
+        }
+        timer.tolerance = 300
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func tidyUp() {
+        for take in Self.expired(unsent, keepsHistory: Preferences.shared.keepHistory) {
+            Log.write("an old recording was deleted")
+            discard(take)
+        }
+    }
+
     /// Recordings are kept for a month, or for a day when no history is
-    /// wanted, and never more than half a gigabyte.
-    private func tidyUp() {
-        let oldest = Date().addingTimeInterval(-(Preferences.shared.keepHistory ? 30 : 1) * 86_400)
+    /// wanted, and never more than half a gigabyte. The newest come first.
+    static func expired(_ takes: [UnsentTake], keepsHistory: Bool, now: Date = Date()) -> [UnsentTake] {
+        let oldest = now.addingTimeInterval(-(keepsHistory ? 30 : 1) * 86_400)
         var size = 0.0
-        for take in unsent {
+        return takes.filter { take in
             size += take.duration * Double(GeminiLive.sampleRate * 2)
-            if take.date < oldest || size > 500_000_000 { Log.write("an old recording was deleted"); discard(take) }
+            return take.date < oldest || size > 500_000_000
         }
     }
 

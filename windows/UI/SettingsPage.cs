@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using static OpenWhisper.Strings;
 
@@ -128,6 +129,15 @@ internal sealed class SettingsPage : ScrollViewer
     {
         var box = new ComboBox { Width = 212 };
         AutomationProperties.SetName(box, name);
+        // The wheel moves the page. A closed list that has the focus would
+        // take the next entry instead, and nobody would notice.
+        box.PreviewMouseWheel += (_, wheel) =>
+        {
+            if (box.IsDropDownOpen) return;
+            wheel.Handled = true;
+            (box.Parent as UIElement)?.RaiseEvent(
+                new MouseWheelEventArgs(wheel.MouseDevice, wheel.Timestamp, wheel.Delta) { RoutedEvent = MouseWheelEvent });
+        };
         return box;
     }
 
@@ -204,10 +214,12 @@ internal sealed class SettingsPage : ScrollViewer
 
     // ------------------------------------------------------------ history
 
+    /// Texts, and recordings that never became one.
+    private static int Saved => History.Shared.Entries.Count + History.Shared.Unsent.Count;
+
     private void ShowDeletion()
     {
-        var count = History.Shared.Entries.Count;
-        if (count == 0) { deletion.Content = null; return; }
+        if (Saved == 0) { deletion.Content = null; return; }
         ShowDeletion(Make.Row(Tr("Delete history", "Verlauf löschen"), null, Make.Button(Tr("Delete …", "Löschen …"), AskForDeletion)));
     }
 
@@ -215,7 +227,7 @@ internal sealed class SettingsPage : ScrollViewer
     /// would be one more window.
     private void AskForDeletion()
     {
-        var count = History.Shared.Entries.Count;
+        var count = Saved;
         var no = Make.Button(Tr("Cancel", "Abbrechen"), ShowDeletion);
         var yes = Make.Button(Tr("Delete", "Löschen"), () => History.Shared.Clear());
         yes.SetResourceReference(ForegroundProperty, Tone.Bad);
@@ -237,10 +249,9 @@ internal sealed class SettingsPage : ScrollViewer
         var version = Make.Text("OpenWhisper " + Runtime.Version, 12, Tone.Muted);
         version.VerticalAlignment = VerticalAlignment.Center;
         Button? copy = null;
-        copy = Make.Link(Tr("Copy diagnostics", "Diagnose kopieren"), () =>
+        copy = Make.Link(Tr("Copy diagnostics", "Diagnose kopieren"), async () =>
         {
-            Inserter.Copy(Log.Snapshot());
-            Make.SayBriefly(copy!, Tr("Copied", "Kopiert"));
+            if (await Inserter.Copy(Log.Snapshot())) Make.SayBriefly(copy!, Tr("Copied", "Kopiert"));
         });
         line.Children.Add(version);
         line.Children.Add(Make.Link(Tr("Help", "Hilfe"), () => Links.Open(help)).At(24, 0));

@@ -31,6 +31,15 @@ internal sealed class FrontApp
         }
     }
 
+    /// The taskbar, or what folds out of it. In front after a click on the
+    /// icon of this app, and nothing one could write in.
+    public static bool IsTaskbar(IntPtr window)
+    {
+        var name = new StringBuilder(256);
+        return Win32.GetClassNameW(window, name, name.Capacity) > 0 && name.ToString() is "Shell_TrayWnd"
+            or "Shell_SecondaryTrayWnd" or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland";
+    }
+
     public static FrontApp Current()
     {
         var window = Win32.GetForegroundWindow();

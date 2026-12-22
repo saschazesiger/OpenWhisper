@@ -62,6 +62,9 @@ internal sealed class LiveSession
         // text does not need.
         ServicePointManager.UseNagleAlgorithm = false;
         NoRedirects.Install();
+        // A proxy in a company often wants to know who is asking. Browsers
+        // answer it with the account of Windows, .NET only when told to.
+        if (WebRequest.DefaultWebProxy is { } proxy) proxy.Credentials = CredentialCache.DefaultNetworkCredentials;
 #endif
     }
 

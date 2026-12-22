@@ -120,6 +120,8 @@ Start-Sleep 2
 Check ((Get-Version $installed) -eq (Get-Version $Newer)) "the newer one stays ($third, now $((Get-Running)[0].Id))"
 
 Write-Host 'Removing it'
+# A fresh Windows has no such list yet.
+if (-not (Test-Path $run)) { New-Item $run | Out-Null }
 New-ItemProperty $run -Name OpenWhisper -Value "`"$installed`"" -Force | Out-Null
 $remove = Start-Process $installed -ArgumentList '--uninstall', '--quiet' -PassThru
 Check ($remove.WaitForExit(60000)) 'it asks nothing'

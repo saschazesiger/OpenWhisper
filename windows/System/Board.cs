@@ -20,6 +20,9 @@ internal static class Board
 
     /// More than this is not copied back and forth in passing.
     private const long largest = 250_000_000;
+    /// Nor is anything that takes longer than this, in seconds. A large table
+    /// is drawn up anew for every form it is asked for, and we wait for it.
+    private const double longest = 0.5;
 
     // Requests to whoever watches the clipboard. The first one goes to
     // clipboard managers, the other two to the history of Windows (Win+V) and
@@ -100,7 +103,7 @@ internal static class Board
 
     // ------------------------------------------------------------ reading
 
-    /// Null when it cannot be read, or is too large.
+    /// Null when it cannot be read, is too large or takes too long.
     public static async Task<Content?> Read()
     {
         // Its owner makes most forms only when asked. One that hangs would
@@ -125,10 +128,12 @@ internal static class Board
 
         var content = new Content();
         long size = 0;
+        var started = Clock.Now;
         foreach (var format in formats)
         {
             if (!IsMemory(format) || IsDerived(format, formats)) continue;
             if (format >= 0xC000 && promises.Contains(NameOf(format))) continue;
+            if (Clock.Now - started > longest) return null;
             var memory = Win32.GetClipboardData(format);
             if (memory == IntPtr.Zero) continue;
             var length = (long)Win32.GlobalSize(memory).ToUInt64();

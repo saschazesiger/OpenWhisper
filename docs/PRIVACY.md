@@ -20,7 +20,7 @@ Google. The app contacts no other address: no telemetry, no update check, no acc
 | Text history | `~/Library/Application Support/OpenWhisper/history.json` | `%LOCALAPPDATA%\OpenWhisper\history.json` | Settings > Keep history, or delete single entries |
 | Recordings that could not be turned into text | `…/OpenWhisper/Unsent/` | `…\OpenWhisper\Unsent\` | Send or discard them in the history. Otherwise they go after 30 days, or after one day if the history is off |
 | Log: times, errors, no text | `~/Library/Logs/OpenWhisper.log` | `…\OpenWhisper\OpenWhisper.log` | Delete the file |
-| Google or LiteLLM key | Keychain | Credential Manager | Clear the field |
+| Google or LiteLLM key | Keychain | Credential Manager | Empty the field in the settings |
 | Settings, your own words | `defaults` of `com.saschazesiger.OpenWhisper` | `…\OpenWhisper\settings.json` | |
 
 "Delete history" in the settings removes all texts and all recordings. A dictation that worked is never

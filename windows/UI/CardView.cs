@@ -27,6 +27,8 @@ internal sealed class CardView : Grid
 
     /// Whether the card, not only a shadow, can be seen.
     public bool IsShown { get; private set; }
+    /// Not shown any more, but not gone yet either.
+    public bool IsFading { get; private set; }
 
     private readonly Dictation dictation = Dictation.Shared;
     private readonly Preferences preferences = Preferences.Shared;
@@ -87,6 +89,7 @@ internal sealed class CardView : Grid
         IsShown = WantsCard;
         if (IsShown && !wasShown)
         {
+            IsFading = false;
             Resize();
             Motion.Fade(card, 1, 150);
             rise.BeginAnimation(TranslateTransform.YProperty, null);
@@ -96,7 +99,13 @@ internal sealed class CardView : Grid
         }
         else if (!IsShown && wasShown)
         {
-            Motion.Fade(card, 0, 120, () => { if (!IsShown) Vanished?.Invoke(); });
+            IsFading = true;
+            Motion.Fade(card, 0, 120, () =>
+            {
+                if (IsShown) return;
+                IsFading = false;
+                Vanished?.Invoke();
+            });
         }
 
         counting?.Dispose();

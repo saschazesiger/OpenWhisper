@@ -143,6 +143,9 @@ internal static partial class CoreTests
         Check(problem == new ConnectionProblem(ProblemKind.NotLiteLLM, Status: 200), "a web page is not LiteLLM", $"{problem}");
         (problem, _, _) = await ConnectionCheck.Run($"https://127.0.0.1:{elsewhere.Port}", "sk-1");
         Check(problem?.Kind == ProblemKind.NotEncrypted, "https to a port that speaks http", $"{problem}: {problem?.Detail}");
+        using var proxy = new Stub("407 Proxy Authentication Required");
+        (problem, _, _) = await ConnectionCheck.Run($"http://127.0.0.1:{proxy.Port}", "sk-1");
+        Check(problem?.Kind == ProblemKind.NoAnswer, "a proxy that wants a sign-in is not the server", $"{problem}: {problem?.Detail}");
         int free;
         using (var gone = new Stub("200 OK")) free = gone.Port;
         (problem, _, _) = await ConnectionCheck.Run($"http://127.0.0.1:{free}", "sk-1");

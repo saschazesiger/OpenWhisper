@@ -8,13 +8,19 @@ struct HistoryPage: View {
 
     var body: some View {
         if history.entries.isEmpty {
-            VStack(spacing: 0) {
-                Notices().frame(maxWidth: 560)
-                HowTo(size: 17)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Fills the page, and scrolls when many recordings are waiting.
+            GeometryReader { page in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Notices().frame(maxWidth: 560)
+                        HowTo(size: 17)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .padding(24)
+                    .frame(minHeight: page.size.height)
+                }
             }
-            .padding(24)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {

@@ -46,6 +46,9 @@ internal enum FailureKind
     /// The app in front runs as administrator and takes no keys from this
     /// one. The text is on the clipboard.
     ElevatedWindow,
+    /// Another app would not let go of the clipboard. Detail is the text that
+    /// did not get there.
+    ClipboardBusy,
 }
 
 internal sealed record Failure(FailureKind Kind, string? Detail = null, int? Status = null)

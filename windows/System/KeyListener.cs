@@ -305,7 +305,11 @@ internal sealed class KeyListener
         }
         captureAlone = null;
         var key = Hotkey.Of(code, captureMods | HeldMods());
-        if (key.IsUsable) Captured(key); else Win32.MessageBeep(Win32.MB_OK);
+        // With AltGr it would look like Ctrl+Alt here, and later on it would
+        // not be heard: see `Down`. The key-up of the made-up Ctrl may have
+        // got lost, so the Alt has to be down as well.
+        var withAltGr = isAltGr && (captureMods & Mods.Alt) != 0;
+        if (key.IsUsable && !withAltGr) Captured(key); else Win32.MessageBeep(Win32.MB_OK);
         return true;
     }
 

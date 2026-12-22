@@ -13,26 +13,14 @@ namespace OpenWhisper;
 // with one exception: when a dictation could not be turned into text, its
 // recording is saved, so that nothing has to be said twice.
 
-/// Date is UTC. RawText is the wording, when it differs from the text. App is
-/// where the text went.
-internal sealed record Entry(DateTime Date, double Duration, string Text, string? RawText = null, string? App = null)
-{
-    public Guid Id { get; init; } = Guid.NewGuid();
-    public int Words => OpenWhisper.Words.Count(Text);
-}
-
-/// A recording that never became text. Date is UTC.
-internal sealed record UnsentTake(string Path, DateTime Date, double Duration)
-{
-    public string Id => System.IO.Path.GetFileName(Path);
-}
-
 /// Used on the UI thread only.
 internal sealed class History
 {
     // Above `Shared`: C# fills static fields from top to bottom, and the
-    // constructor already needs all three.
+    // constructor already needs all of them.
     private static readonly string file = AppFolder.File("history.json");
+    /// What is dictated while `file` cannot be read. Later the two are merged.
+    private static readonly string meanwhile = AppFolder.File("history-meanwhile.json");
     private static readonly string unsentFolder = AppFolder.File("Unsent");
     private static readonly DateTime epoch = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -46,18 +34,34 @@ internal sealed class History
 
     /// Months of daily use. Older ones fall off the end.
     private const int maximum = 3_000;
-    private const int bytesPerSecond = GeminiLive.SampleRate * 2;
 
     // Replaced, never changed: a list that is being shown or written must not
     // move.
     private List<Entry> entries = new();
     private List<UnsentTake> unsent = new();
 
+    /// Set while another program holds the file. Until it lets go, nothing is
+    /// written there, or a list of one would replace the texts of months.
+    private IDisposable? waiting;
+    /// `meanwhile` holds texts that `file` does not have yet.
+    private bool isSplit;
+    /// Everything was deleted while `file` could not be touched.
+    private bool isCleared;
+
     private History()
     {
         if (Demo.IsOn) { entries = Demo.Entries(); return; }
         Load();
         LoadUnsent();
+    }
+
+    /// The app runs for weeks. A recording has to go on its day, not at the
+    /// next start, and sooner once no history is wanted.
+    public void Attach()
+    {
+        if (Demo.IsOn) return;
+        Ui.Every(3_600, TidyUp);
+        Preferences.Shared.Changed += name => { if (name == nameof(Preferences.KeepHistory)) TidyUp(); };
     }
 
     // ------------------------------------------------------------ editing
@@ -81,11 +85,17 @@ internal sealed class History
     public void Clear()
     {
         entries = new();
+        // Nothing in the old file is wanted any more. While somebody holds it,
+        // it cannot be written either, so that happens later.
+        isCleared = waiting is not null;
         Save();
+        if (Demo.IsOn) return;
+        Disk.Flush();
         foreach (var take in unsent.ToArray()) Discard(take);
         try
         {
-            foreach (var aside in Directory.GetFiles(AppFolder.Path, "history-unreadable-*")) File.Delete(aside);
+            // Put aside as unreadable, or written while the file was held.
+            foreach (var other in Directory.GetFiles(AppFolder.Path, "history-*")) File.Delete(other);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
@@ -113,7 +123,7 @@ internal sealed class History
             string path;
             while (File.Exists(path = Path.Combine(unsentFolder, stamp + ".pcm"))) stamp++;
             Disk.WriteWhole(path, pcm);
-            var take = new UnsentTake(path, date, (double)pcm.Length / bytesPerSecond);
+            var take = new UnsentTake(path, date, (double)pcm.Length / GeminiLive.BytesPerSecond);
             unsent = unsent.Prepend(take).ToList();
             TidyUp();
             Changed?.Invoke();
@@ -126,16 +136,10 @@ internal sealed class History
         }
     }
 
-    /// Recordings are kept for a month, or for a day when no history is
-    /// wanted, and never more than half a gigabyte.
     private void TidyUp()
     {
-        var oldest = DateTime.UtcNow.AddDays(Preferences.Shared.KeepHistory ? -30 : -1);
-        var size = 0.0;
-        foreach (var take in unsent.ToArray())
+        foreach (var take in Archive.Expired(unsent, Preferences.Shared.KeepHistory, DateTime.UtcNow))
         {
-            size += take.Duration * bytesPerSecond;
-            if (take.Date >= oldest && size <= 500_000_000) continue;
             Log.Write("an old recording was deleted");
             Discard(take);
         }
@@ -157,7 +161,7 @@ internal sealed class History
             unsent = new DirectoryInfo(unsentFolder).GetFiles("*.pcm")
                 .Select(found => long.TryParse(Path.GetFileNameWithoutExtension(found.Name), NumberStyles.None, CultureInfo.InvariantCulture, out var stamp)
                                  && stamp < 253_000_000_000_000
-                    ? new UnsentTake(found.FullName, epoch.AddMilliseconds(stamp), (double)found.Length / bytesPerSecond) : null)
+                    ? new UnsentTake(found.FullName, epoch.AddMilliseconds(stamp), (double)found.Length / GeminiLive.BytesPerSecond) : null)
                 .OfType<UnsentTake>().OrderByDescending(take => take.Date).ToList();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return; }
@@ -168,60 +172,49 @@ internal sealed class History
 
     private void Load()
     {
-        if (!File.Exists(file)) return;
-        try
+        isSplit = Read(meanwhile, out var recent, attempts: 5) == FileState.Read;
+        if (recent is not null) entries = recent;
+        if (ReadMain(attempts: 5)) return;
+        Log.Write("another app holds the history, waiting for it");
+        waiting = Ui.Every(5, () =>
         {
-            entries = Decode(File.ReadAllText(file));
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException)
-        {
-            // Unreadable is not the same as worthless. Put it aside instead
-            // of overwriting it with the next dictation.
-            var aside = AppFolder.File($"history-unreadable-{(long)(DateTime.UtcNow - epoch).TotalSeconds}.json");
-            try { File.Move(file, aside); }
-            catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { }
-            Log.Write($"history could not be read, kept as {Path.GetFileName(aside)}");
-        }
+            if (!ReadMain()) return;
+            waiting?.Dispose();
+            waiting = null;
+            Log.Write("the history could be read after all");
+            Changed?.Invoke();
+        });
     }
 
-    /// Throws FormatException.
-    public static List<Entry> Decode(string text)
+    /// False: what is in the file is still unknown.
+    private bool ReadMain(int attempts = 1)
     {
-        if (Json.Parse(text) is not List<object?> list) throw new FormatException("not a list");
-        return list.Select(item =>
-        {
-            if (item is not Dictionary<string, object?> map
-                || map.GetValueOrDefault("text") is not string words
-                || map.GetValueOrDefault("date") is not string date
-                || map.GetValueOrDefault("duration") is not double duration) throw new FormatException("not an entry");
-            var when = DateTime.Parse(date, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
-            return new Entry(when, duration, words, map.GetValueOrDefault("rawText") as string, map.GetValueOrDefault("app") as string)
-            {
-                Id = map.GetValueOrDefault("id") is string id && Guid.TryParse(id, out var known) ? known : Guid.NewGuid(),
-            };
-        }).ToList();
+        var state = Read(file, out var known, attempts);
+        if (state == FileState.Held) return false;
+        if (known is not null && !isCleared) entries = isSplit ? Archive.Merge(entries, known).Take(maximum).ToList() : known;
+        if (!isSplit) return true;
+        // One file again. The other one only goes once this one is complete.
+        isSplit = false;
+        var now = entries;
+        Disk.Write(file, () => Archive.Encode(now), then: () => File.Delete(meanwhile));
+        return true;
     }
 
-    public static string Encode(IEnumerable<Entry> entries) => Json.Write(entries.Select(entry =>
+    private static FileState Read(string path, out List<Entry>? found, int attempts = 1)
     {
-        var map = new Dictionary<string, object?>
-        {
-            ["id"] = entry.Id.ToString("D").ToUpperInvariant(),
-            ["date"] = entry.Date.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
-            ["duration"] = entry.Duration,
-            ["text"] = entry.Text,
-        };
-        if (entry.RawText is not null) map["rawText"] = entry.RawText;
-        if (entry.App is not null) map["app"] = entry.App;
-        return (object?)map;
-    }).ToList());
+        var aside = AppFolder.File($"history-unreadable-{(long)(DateTime.UtcNow - epoch).TotalSeconds}.json");
+        var state = OwnFile.Load(path, aside, Archive.Decode, out found, attempts);
+        if (state == FileState.PutAside) Log.Write($"history could not be read, kept as {Path.GetFileName(aside)}");
+        return state;
+    }
 
     private void Save()
     {
         if (!Demo.IsOn)
         {
             var now = entries;
-            Disk.Write(file, () => Encode(now));
+            isSplit = waiting is not null;
+            Disk.Write(isSplit ? meanwhile : file, () => Archive.Encode(now));
         }
         Changed?.Invoke();
     }

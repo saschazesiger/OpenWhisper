@@ -139,6 +139,15 @@ enum SelfTest {
         check(entries?[0].words == 2, "words are counted")
         check(History.decode(Data("{broken".utf8)) == nil, "a broken file is noticed")
         check(History.shared.search("sandra").count == 1 && History.shared.search("SLACK").count == 1, "search finds text and app")
+        let now = Date()
+        func take(_ hours: Double, seconds: TimeInterval = 10) -> UnsentTake {
+            UnsentTake(url: URL(fileURLWithPath: "/nowhere/\(hours).pcm"), date: now.addingTimeInterval(-hours * 3_600), duration: seconds)
+        }
+        let takes = [take(1), take(25), take(29 * 24), take(31 * 24)]
+        check(History.expired(takes, keepsHistory: true, now: now) == [takes[3]], "an unsent recording is kept for a month")
+        check(History.expired(takes, keepsHistory: false, now: now) == Array(takes[1...]), "without a history for a day")
+        let large = [take(1, seconds: 10_000), take(2, seconds: 10_000)]
+        check(History.expired(large, keepsHistory: true, now: now) == [large[1]], "and the oldest go when there is too much")
         check(History.shared.search("  ").count == History.shared.entries.count, "an empty search shows everything")
     }
 
@@ -168,7 +177,29 @@ enum SelfTest {
         check(!form.isConnected && form.googleKey == "demo-not-a-real-key" && preferences.usesServer, "nor does looking at the other way")
         form.edit(googleKey: "short")
         check(form.state == .untested && form.canCheck, "a key can be checked")
+        form.edit(googleKey: "  ")
+        check(!form.canCheck, "blanks are no key")
         preferences.usesServer = false
+
+        let navigation = Navigation.shared
+        form.load()
+        form.edit(googleKey: "")
+        check(preferences.googleKey == "demo-not-a-real-key", "an empty field alone deletes nothing")
+        form.edit(googleKey: "another-key")
+        navigation.isConnecting = false
+        check(preferences.googleKey == "demo-not-a-real-key" && preferences.isVerified, "nor does leaving with a key that was not checked")
+        form.load()
+        form.edit(googleKey: "")
+        form.use(server: true)
+        form.use(server: false)
+        check(form.googleKey.isEmpty, "an emptied field stays empty")
+        navigation.isConnecting = false
+        check(preferences.googleKey.isEmpty && !preferences.isVerified && !preferences.hasConnection, "leaving it empty deletes the key")
+        check(!preferences.apiKey.isEmpty, "and only that one")
+        preferences.googleKey = "demo-not-a-real-key"
+        form.load()
+        check(form.state == .untested && form.canCheck, "a stored key that is not verified can be checked")
+        preferences.isVerified = true
         check(!Log.snapshot().contains("not-a-real-key") && !Log.snapshot().contains("example.com"), "the diagnostics hold no key and no address")
     }
 

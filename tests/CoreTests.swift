@@ -338,6 +338,9 @@ enum CoreTests {
         check(own.failure(code: "gemini_key_missing", message: "x") == .rejected(code: "gemini_key_missing", message: "x"), "the relay's codes stay")
         check(LiveError.rejected(code: "gemini_quota", message: "").isWorthRetrying && !LiveError.rejected(code: "gemini_refused", message: "").isWorthRetrying,
               "waiting helps against a quota, not against a wrong key")
+        let passing: [ConnectionProblem] = [.noAnswer(detail: ""), .hostNotFound, .geminiUnreachable(detail: ""), .serverError(status: 503)]
+        let lasting: [ConnectionProblem] = [.geminiKeyRefused(detail: ""), .keyRefused(detail: ""), .relayMissing, .notLiteLLM(status: 404)]
+        check(passing.allSatisfy(\.isPassing) && !lasting.contains(where: \.isPassing), "being offline says nothing about the key")
     }
 
     static func vocabulary() {
@@ -426,6 +429,9 @@ enum CoreTests {
         section("Languages")
         check(SpokenLanguage.ofSystem(["de-CH", "en"]).id == "de-DE", "a Swiss Mac speaks German")
         check(SpokenLanguage.ofSystem(["xx"]).id == "" && SpokenLanguage.ofSystem([]).id == "", "an unknown one is automatic")
+        check(SpokenLanguage.ofSystem(["fil-PH"]).id == "" && SpokenLanguage.ofSystem(["kok-IN"]).id == "", "Filipino is not Finnish, Konkani not Korean")
+        check(SpokenLanguage.ofSystem(["fi-FI"]).id == "fi-FI" && SpokenLanguage.ofSystem(["fi"]).id == "fi-FI"
+                && SpokenLanguage.ofSystem(["zh-Hant-TW"]).id == "zh-CN", "with and without a region or a script")
         check(SpokenLanguage.fromOldName("german")?.id == "de-DE" && SpokenLanguage.fromOldName("auto")?.id == "", "old settings carry over")
         check(Set(SpokenLanguage.all.map(\.id)).count == SpokenLanguage.all.count, "no duplicates")
     }

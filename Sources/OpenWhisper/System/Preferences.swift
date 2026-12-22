@@ -104,7 +104,13 @@ final class Preferences: ObservableObject {
     // ---- Result
 
     @Published var autoPaste: Bool { didSet { save(autoPaste, "autoPaste") } }
-    @Published var keepHistory: Bool { didSet { save(keepHistory, "keepHistory") } }
+    @Published var keepHistory: Bool {
+        didSet {
+            save(keepHistory, "keepHistory")
+            // Without a history, recordings that were not sent go sooner.
+            History.shared.tidyUp()
+        }
+    }
 
     // ---- Appearance
 
@@ -130,6 +136,13 @@ final class Preferences: ObservableObject {
     func storedKey(_ account: Keychain.Account) -> String {
         let known = account == .google ? googleKey : apiKey
         return known.isEmpty && !Self.isTrial ? Keychain.read(account) ?? "" : known
+    }
+
+    /// Deletes a key, also one that was never fetched.
+    func forgetKey(_ account: Keychain.Account) {
+        if account == .google { googleKey = "" } else { apiKey = "" }
+        if !Self.isTrial { Keychain.write("", account) }
+        if usesServer == (account == .server) { isVerified = false }
     }
 
     private init() {

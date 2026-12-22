@@ -305,7 +305,7 @@ internal sealed class EntryList : ListBox
         if (SelectedItem is Entry entry && IsKeyboardFocusWithin)
         {
             var copies = e.Key == Key.Enter || (e.Key == Key.C && Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control);
-            if (copies) { Inserter.Copy(entry.Text); e.Handled = true; return; }
+            if (copies) { _ = Inserter.Copy(entry.Text); e.Handled = true; return; }
             if (e.Key == Key.Delete) { History.Shared.Delete(entry); e.Handled = true; return; }
         }
         base.OnKeyDown(e);
@@ -419,11 +419,10 @@ internal sealed class EntryRow : Border
         Refresh();
     }
 
-    private void Copy()
+    private async void Copy()
     {
         if (entry is null) return;
-        Inserter.Copy(showsWording ? entry.RawText ?? entry.Text : entry.Text);
-        Make.SayBriefly(copy, Tr("Copied", "Kopiert"));
+        if (await Inserter.Copy(showsWording ? entry.RawText ?? entry.Text : entry.Text)) Make.SayBriefly(copy, Tr("Copied", "Kopiert"));
     }
 
     protected override void OnMouseEnter(MouseEventArgs e) { base.OnMouseEnter(e); ShowActions(true); }
@@ -447,8 +446,8 @@ internal sealed class EntryRow : Border
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
-        Add(Tr("Copy", "Kopieren"), () => Inserter.Copy(entry.Text));
-        if (entry.RawText is { } raw) Add(Tr("Copy wording", "Wortlaut kopieren"), () => Inserter.Copy(raw));
+        Add(Tr("Copy", "Kopieren"), () => _ = Inserter.Copy(entry.Text));
+        if (entry.RawText is { } raw) Add(Tr("Copy wording", "Wortlaut kopieren"), () => _ = Inserter.Copy(raw));
         menu.Items.Add(new Separator());
         Add(Tr("Delete", "Löschen"), () => History.Shared.Delete(entry));
         return menu;

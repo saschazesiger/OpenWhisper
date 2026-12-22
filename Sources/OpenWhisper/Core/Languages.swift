@@ -29,8 +29,9 @@ struct SpokenLanguage: Identifiable, Hashable {
 
     /// The language of this Mac, if it is one of the list.
     static func ofSystem(_ preferred: [String] = Locale.preferredLanguages) -> SpokenLanguage {
-        guard let first = preferred.first?.lowercased().prefix(2) else { return .automatic }
-        return all.first { $0.id.hasPrefix(String(first)) } ?? .automatic
+        // The whole code: Filipino is "fil", and its first two letters are Finnish.
+        guard let first = preferred.first?.lowercased().split(separator: "-").first else { return .automatic }
+        return all.first { $0.id.hasPrefix(first + "-") } ?? .automatic
     }
 
     /// What version 1 stored.

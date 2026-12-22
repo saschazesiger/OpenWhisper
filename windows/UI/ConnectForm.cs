@@ -48,6 +48,7 @@ internal sealed class ConnectForm : StackPanel
     private int run;
     private bool isRunning;
     private IDisposable? waiting;
+    private Window? window;
 
     public ConnectForm()
     {
@@ -85,7 +86,17 @@ internal sealed class ConnectForm : StackPanel
         googleKey.Submitted += Check;
         address.Submitted += () => { if (serverKey.Value.Length == 0) serverKey.Input.Focus(); else Check(); };
         serverKey.Submitted += Check;
-        Unloaded += (_, _) => { run++; waiting?.Dispose(); };
+        this.WhileLoaded(() =>
+        {
+            window = Window.GetWindow(this);
+            if (window is not null) window.Closing += Closing;
+            // Stored, but not known to work: that is what this form is for.
+            if (!Demo.IsOn && IsStored && !IsConnected) Check();
+        }, () =>
+        {
+            if (window is not null) window.Closing -= Closing;
+            Leave();
+        });
 
         Fill();
     }
@@ -114,10 +125,20 @@ internal sealed class ConnectForm : StackPanel
                                   : Tr("Use my own LiteLLM server", "Meinen eigenen LiteLLM-Server verwenden");
         ShowWarning();
         // What was tested before needs no second test.
-        IsConnected = preferences.IsVerified && preferences.HasConnection && preferences.UsesServer == UsesServer;
-        if (IsConnected) ShowSuccess(); else result.Children.Clear();
+        IsConnected = preferences.IsVerified && IsStored;
+        if (IsConnected) ShowSuccess();
+        // The server has this button next to its fields.
+        else if (!UsesServer && CanCheck) Show(Again(Tr("Check", "Prüfen")));
+        else result.Children.Clear();
         check.IsEnabled = CanCheck;
     }
+
+    /// What is in the fields is the connection in use.
+    private bool IsStored => preferences.HasConnection && preferences.UsesServer == UsesServer
+        && (UsesServer ? address.Value.Trim() == preferences.Server && serverKey.Value.Trim() == preferences.ApiKey
+                       : googleKey.Value.Trim() == preferences.GoogleKey);
+
+    private FrameworkElement Again(string text) => new[] { Make.Button(text, Check) }.Stack(Orientation.Horizontal);
 
     private void Swap()
     {
@@ -144,10 +165,14 @@ internal sealed class ConnectForm : StackPanel
     {
         var (head, detail) = ProblemText.Of(problem, UsesServer);
         Show(Make.Text(head, 14, Tone.Bad, isStrong: true), Make.Text(detail, 13, Tone.Muted).At(0, 3));
+        // A key is checked by itself once, when it is pasted.
+        if (!UsesServer) result.Children.Add(Again(Tr("Try again", "Nochmal versuchen")).At(0, 12));
     }
 
     private void Show(params UIElement[] parts)
     {
+        // The button that was just pressed goes, the keyboard stays.
+        if (result.IsKeyboardFocusWithin) First.Focus();
         result.Children.Clear();
         foreach (var part in parts) result.Children.Add(part);
         if (IsLoaded) Motion.Appear(result);
@@ -218,6 +243,7 @@ internal sealed class ConnectForm : StackPanel
         }
         if (run != current) return;
 
+        var wasStored = IsStored;
         isRunning = false;
         check.IsEnabled = true;
         if (answered is not null) address.Value = typed = answered.Text;
@@ -229,6 +255,8 @@ internal sealed class ConnectForm : StackPanel
         }
         // With an empty quota everything is right, only not right now.
         IsConnected = problem is null || problem.Kind == ProblemKind.GeminiQuota;
+        // It worked once and does not any more. Being offline says nothing.
+        if (wasStored && !IsConnected && problem is { IsPassing: false }) preferences.IsVerified = false;
         if (problem is null) ShowSuccess(); else ShowProblem(problem);
         Changed?.Invoke();
     }
@@ -236,8 +264,27 @@ internal sealed class ConnectForm : StackPanel
     /// Without internet the key may still be the right one. It is only kept
     /// where nothing better would be lost.
     private bool IsWorthKeeping(ConnectionProblem problem) => problem.Kind == ProblemKind.GeminiQuota
-        || (!preferences.HasConnection && problem.Kind is ProblemKind.NoAnswer or ProblemKind.HostNotFound
-            or ProblemKind.GeminiUnreachable or ProblemKind.ServerError);
+        || (!preferences.HasConnection && problem.IsPassing);
+
+    // ------------------------------------------------------------ leaving
+
+    private void Closing(object? sender, EventArgs e) => Leave();
+
+    /// Whoever empties the field of a key and goes wants the key gone from
+    /// this PC. Not on every keystroke: the field is also empty for a moment
+    /// before the next key is pasted.
+    private void Leave()
+    {
+        run++;
+        isRunning = false;
+        waiting?.Dispose();
+        if (Demo.IsOn) return;
+        var isGoogleGone = preferences.GoogleKey.Length > 0 && googleKey.Value.Trim().Length == 0;
+        var isServerGone = preferences.ApiKey.Length > 0 && serverKey.Value.Trim().Length == 0;
+        if (preferences.UsesServer ? isServerGone : isGoogleGone) preferences.IsVerified = false;
+        if (isGoogleGone) preferences.GoogleKey = "";
+        if (isServerGone) preferences.ApiKey = "";
+    }
 
     // ------------------------------------------------------------ screenshots
 

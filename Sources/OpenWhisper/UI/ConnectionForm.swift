@@ -172,7 +172,11 @@ private struct CheckResult: View {
     var body: some View {
         switch connection.state {
         case .untested:
-            EmptyView()
+            // A pasted key is checked by itself, a stored one is not. The
+            // server's form has this button next to its fields.
+            if !connection.usesServer, connection.canCheck {
+                Button(tr("Check", "Prüfen")) { connection.check() }.controlSize(.large)
+            }
         case .running:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)

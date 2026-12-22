@@ -67,6 +67,11 @@ internal sealed record ConnectionProblem(ProblemKind Kind, string? Detail = null
         _ => ConnectionStep.Server,
     };
 
+    /// Says something about the network right now and nothing about the
+    /// connection: it works again as soon as the other side is back.
+    public bool IsPassing => Kind is ProblemKind.NoAnswer or ProblemKind.HostNotFound
+        or ProblemKind.GeminiUnreachable or ProblemKind.ServerError;
+
     /// Without Detail, which may name the server.
     public override string ToString() => Kind + (Status is { } status ? FormattableString.Invariant($" {status}") : "");
 }
@@ -240,11 +245,13 @@ internal static class ConnectionCheck
         try
         {
             using var response = await Network.SendAsync(request).ConfigureAwait(false);
+            // Not from the server, but from a proxy in front of it.
+            if ((int)response.StatusCode == 407) throw new ProblemException(ProblemKind.NoAnswer, "HTTP 407");
             var body = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
             var location = response.Headers.TryGetValues("Location", out var all) ? all.FirstOrDefault() : null;
             return ((int)response.StatusCode, Encoding.UTF8.GetString(body), location);
         }
-        catch (Exception error) { throw new ProblemException(Describe(error)); }
+        catch (Exception error) when (error is not ProblemException) { throw new ProblemException(Describe(error)); }
     }
 
     /// Both generations of .NET wrap the cause several times over, each in

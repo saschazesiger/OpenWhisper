@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.CompilerServices;
 
@@ -21,7 +21,11 @@ internal sealed class Preferences
 
     /// What the user has set. A default is not written down, so a later
     /// version may choose a better one.
-    private readonly Dictionary<string, object?> stored;
+    private readonly Dictionary<string, object?> stored = new();
+
+    /// Set while another program holds the file. Until it lets go, nothing is
+    /// written there, or one new setting would replace all others.
+    private IDisposable? waiting;
 
     private bool usesServer, isVerified, hotkeyPaused, verbatim, setupDone;
     private bool autoPaste, keepHistory, showIdleBar, showCard, playSounds;
@@ -92,23 +96,8 @@ internal sealed class Preferences
 
     private Preferences()
     {
-        stored = Load();
-        server = Text("server");
-        usesServer = Flag("usesServer", server.Length > 0);
-        isVerified = Flag("isVerified", false);
-        hotkey = Hotkey.FromJson(stored.TryGetValue("hotkey", out var key) ? key : null) ?? Hotkey.Default;
-        hotkeyPaused = Flag("hotkeyPaused", false);
-        language = stored.ContainsKey("language") ? SpokenLanguage.Find(Text("language")) : SpokenLanguage.OfSystem();
-        verbatim = Flag("verbatim", false);
-        vocabulary = stored.TryGetValue("vocabulary", out var words) && words is List<object?> list
-            ? list.OfType<string>().ToArray() : Array.Empty<string>();
-        microphone = Text("microphone");
-        autoPaste = Flag("autoPaste", true);
-        keepHistory = Flag("keepHistory", true);
-        showIdleBar = Flag("showIdleBar", true);
-        showCard = Flag("showCard", true);
-        playSounds = Flag("playSounds", true);
-        setupDone = Flag("setupDone", false);
+        Load();
+        Fill();
         apiKey = Runtime.IsTest ? "" : Credentials.Read(Credentials.LiteLLM) ?? "";
         googleKey = Runtime.IsTest ? "" : Credentials.Read(Credentials.Gemini) ?? "";
 
@@ -135,24 +124,55 @@ internal sealed class Preferences
         }
     }
 
-    private static Dictionary<string, object?> Load()
+    /// Everything but the keys, which are not in the file.
+    [MemberNotNull(nameof(server), nameof(hotkey), nameof(language), nameof(vocabulary), nameof(microphone))]
+    private void Fill()
     {
-        if (Demo.IsOn || !File.Exists(file)) return new();
-        try
+        server = Text("server");
+        usesServer = Flag("usesServer", server.Length > 0);
+        isVerified = Flag("isVerified", false);
+        hotkey = Hotkey.FromJson(stored.TryGetValue("hotkey", out var key) ? key : null) ?? Hotkey.Default;
+        hotkeyPaused = Flag("hotkeyPaused", false);
+        language = stored.ContainsKey("language") ? SpokenLanguage.Find(Text("language")) : SpokenLanguage.OfSystem();
+        verbatim = Flag("verbatim", false);
+        vocabulary = stored.TryGetValue("vocabulary", out var words) && words is List<object?> list
+            ? list.OfType<string>().ToArray() : Array.Empty<string>();
+        microphone = Text("microphone");
+        autoPaste = Flag("autoPaste", true);
+        keepHistory = Flag("keepHistory", true);
+        showIdleBar = Flag("showIdleBar", true);
+        showCard = Flag("showCard", true);
+        playSounds = Flag("playSounds", true);
+        // A file that cannot be read right now says that there was a setup.
+        setupDone = Flag("setupDone", waiting is not null);
+    }
+
+    private void Load()
+    {
+        if (Demo.IsOn || Read(attempts: 5)) return;
+        Log.Write("another app holds the settings, waiting for it");
+        waiting = Ui.Every(2, () =>
         {
-            if (Json.Parse(File.ReadAllText(file)) is Dictionary<string, object?> known) return known;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException) { }
-        // Put aside, not overwritten: somebody may want to look at it.
-        try
-        {
-            var aside = AppFolder.File("settings-unreadable.json");
-            File.Delete(aside);
-            File.Move(file, aside);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        Log.Write("the settings could not be read, starting with the defaults");
-        return new();
+            if (!Read()) return;
+            waiting?.Dispose();
+            waiting = null;
+            Log.Write("the settings could be read after all");
+            Fill();
+            Write();
+            foreach (var name in stored.Keys.ToArray()) Changed?.Invoke(char.ToUpperInvariant(name[0]) + name.Substring(1));
+        });
+    }
+
+    /// False: what is in the file is still unknown.
+    private bool Read(int attempts = 1)
+    {
+        var state = OwnFile.Load(file, AppFolder.File("settings-unreadable.json"),
+            text => Json.Parse(text) as Dictionary<string, object?> ?? throw new FormatException("not a map"), out var known, attempts);
+        if (state == FileState.PutAside) Log.Write("the settings could not be read, starting with the defaults");
+        // What was changed in the meantime is newer.
+        foreach (var (name, value) in known ?? new())
+            if (!stored.ContainsKey(name)) stored[name] = value;
+        return state != FileState.Held;
     }
 
     private bool Flag(string name, bool otherwise) => stored.TryGetValue(name, out var value) && value is bool flag ? flag : otherwise;
@@ -167,10 +187,15 @@ internal sealed class Preferences
         if (!Demo.IsOn)
         {
             stored[char.ToLowerInvariant(name[0]) + name.Substring(1)] = json;
-            var text = Json.Write(stored);
-            Disk.Write(file, () => text);
+            if (waiting is null) Write();
         }
         Changed?.Invoke(name);
+    }
+
+    private void Write()
+    {
+        var text = Json.Write(stored);
+        Disk.Write(file, () => text);
     }
 
     private void SetSecret(ref string field, string value, string target, [CallerMemberName] string name = "")

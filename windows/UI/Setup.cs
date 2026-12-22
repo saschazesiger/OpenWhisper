@@ -21,8 +21,9 @@ internal sealed class SetupFlow : DockPanel, IScreen
     private ConnectForm? form;
     private MicrophoneStep? microphone;
     private TryOut? tryOut;
-    /// On, unless somebody says otherwise.
-    private bool startsWithWindows = true;
+    /// On, unless somebody says otherwise. The second time that may have
+    /// happened already.
+    private bool startsWithWindows = !Preferences.Shared.SetupDone || Demo.IsOn || Autostart.IsEnabled;
 
     public SetupStep Step { get; private set; }
     /// For the screenshots.
@@ -118,7 +119,7 @@ internal sealed class SetupFlow : DockPanel, IScreen
     /// The window closes. At the last step that means: done.
     public void Leave()
     {
-        if (Step != SetupStep.TryOut || Preferences.Shared.SetupDone) return;
+        if (Step != SetupStep.TryOut) return;
         Preferences.Shared.SetupDone = true;
         Autostart.Set(startsWithWindows);
     }

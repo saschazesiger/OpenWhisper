@@ -16,10 +16,13 @@ struct SetupFlow: View {
             case .connect:
                 ConnectStep {
                     Spacer()
-                    Button(tr("Continue", "Weiter")) { navigation.step = .permissions }
-                        .buttonStyle(.main)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(!connection.isConnected)
+                    Button(tr("Continue", "Weiter")) {
+                        connection.leave()
+                        navigation.step = .permissions
+                    }
+                    .buttonStyle(.main)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!connection.isConnected)
                 }
             case .permissions:
                 permissions
@@ -57,7 +60,6 @@ private struct Tryout: View {
     @EnvironmentObject var preferences: Preferences
     @EnvironmentObject var navigation: Navigation
     @State private var text = ""
-    @State private var startsAtLogin = true
     @FocusState private var isTyping: Bool
 
     var body: some View {
@@ -80,12 +82,15 @@ private struct Tryout: View {
                         HotkeyMenu()
                     }
                     if preferences.hotkey.usesFn { FnWarning() }
-                    HStack {
-                        Text(tr("Start at login", "Beim Anmelden starten")).accessibilityHidden(true)
-                        Spacer()
-                        Toggle(tr("Start at login", "Beim Anmelden starten"), isOn: $startsAtLogin)
-                            .toggleStyle(.switch)
-                            .labelsHidden()
+                    // From the disk image it would be an empty promise.
+                    if !Place.isTemporary {
+                        HStack {
+                            Text(tr("Start at login", "Beim Anmelden starten")).accessibilityHidden(true)
+                            Spacer()
+                            Toggle(tr("Start at login", "Beim Anmelden starten"), isOn: $navigation.startsAtLogin)
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                        }
                     }
                 }
             }
@@ -94,15 +99,11 @@ private struct Tryout: View {
             Spacer()
             Button(tr("Done", "Fertig")) { finish() }.buttonStyle(.main)
         }
-        .onAppear {
-            isTyping = true
-            // Only a wish, until the setup is through once.
-            if preferences.setupDone { startsAtLogin = LaunchAtLogin.isEnabled }
-        }
+        .onAppear { isTyping = true }
     }
 
     private func finish() {
-        if let problem = LaunchAtLogin.set(startsAtLogin) { Log.write("start at login was refused: \(problem)") }
+        if let problem = LaunchAtLogin.set(navigation.startsAtLogin) { Log.write("start at login was refused: \(problem)") }
         preferences.setupDone = true
         navigation.section = .history
         navigation.isSettingUp = false

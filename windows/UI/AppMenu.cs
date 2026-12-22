@@ -17,6 +17,21 @@ internal static class AppMenu
 
     private static ContextMenu? open;
 
+    /// The window somebody works in. That may be the one of this app.
+    private static IntPtr last;
+
+    /// Another window came to the front.
+    public static void Remember(IntPtr window)
+    {
+        if (window != IntPtr.Zero && window != Owner && !FrontApp.IsTaskbar(window)) last = window;
+    }
+
+    /// The keyboard belongs to the window from before.
+    public static void GiveBack()
+    {
+        if (Win32.IsWindowVisible(last) && !Win32.IsIconic(last)) Native.SetForegroundWindow(last);
+    }
+
     /// Opens it where the pointer is.
     public static void Open()
     {
@@ -25,8 +40,11 @@ internal static class AppMenu
         // click elsewhere would not close it. In front before it opens: a menu
         // that is brought forward itself loses the keyboard and closes again.
         // Afterwards the app from before gets its place back.
-        var before = Native.GetForegroundWindow();
-        if (Owner != IntPtr.Zero && !Native.IsOurs(before)) Native.SetForegroundWindow(Owner);
+        var front = Native.GetForegroundWindow();
+        // The click on the icon has put the taskbar in front already. Nobody
+        // wants to dictate into that.
+        var before = (front == IntPtr.Zero || FrontApp.IsTaskbar(front)) && Win32.IsWindowVisible(last) && !Win32.IsIconic(last) ? last : front;
+        if (Owner != IntPtr.Zero && !Native.IsOurs(front)) Native.SetForegroundWindow(Owner);
         var menu = Build();
         open = menu;
         menu.Placement = PlacementMode.MousePoint;
@@ -34,7 +52,7 @@ internal static class AppMenu
         {
             open = null;
             var now = Native.GetForegroundWindow();
-            if (before != IntPtr.Zero && !Native.IsOurs(before) && (now == IntPtr.Zero || Native.IsOurs(now)) && MainWindow.Current?.IsActive != true)
+            if (before != IntPtr.Zero && (now == IntPtr.Zero || Native.IsOurs(now)) && MainWindow.Current?.IsActive != true)
                 Native.SetForegroundWindow(before);
         };
         menu.IsOpen = true;
@@ -60,21 +78,21 @@ internal static class AppMenu
             Add(menu, Tr("Set up OpenWhisper …", "OpenWhisper einrichten …"), () => MainWindow.StartSetup());
         if (dictation.LastText.Length > 0)
         {
-            Add(menu, Tr("Copy last text", "Letzten Text kopieren"), () => Inserter.Copy(dictation.LastText)).ToolTip =
+            Add(menu, Tr("Copy last text", "Letzten Text kopieren"), () => _ = Inserter.Copy(dictation.LastText)).ToolTip =
                 new TextBlock { Text = Characters.Prefix(dictation.LastText, 300), TextWrapping = TextWrapping.Wrap };
         }
         menu.Items.Add(new Separator());
 
         var languages = new MenuItem { Header = Tr("Language", "Sprache") };
         void AddLanguage(string id, string name) =>
-            Add(languages, name, () => preferences.Language = SpokenLanguage.Find(id)).IsChecked = preferences.Language.Id == id;
+            AddSwitch(languages, name, preferences.Language.Id == id, _ => preferences.Language = SpokenLanguage.Find(id));
         AddLanguage("", Tr("Detect automatically", "Automatisch erkennen"));
         languages.Items.Add(new Separator());
         foreach (var language in SpokenLanguage.All) AddLanguage(language.Id, language.Name);
         menu.Items.Add(languages);
-        Add(menu, Tr("Remove filler words", "Füllwörter entfernen"), () => preferences.Verbatim = !preferences.Verbatim).IsChecked = !preferences.Verbatim;
-        Add(menu, Tr("Always show the bar", "Leiste immer zeigen"), () => preferences.ShowIdleBar = !preferences.ShowIdleBar).IsChecked = preferences.ShowIdleBar;
-        Add(menu, Tr("Pause the key", "Taste pausieren"), () => preferences.HotkeyPaused = !preferences.HotkeyPaused).IsChecked = preferences.HotkeyPaused;
+        AddSwitch(menu, Tr("Remove filler words", "Füllwörter entfernen"), !preferences.Verbatim, on => preferences.Verbatim = !on);
+        AddSwitch(menu, Tr("Always show the bar", "Leiste immer zeigen"), preferences.ShowIdleBar, on => preferences.ShowIdleBar = on);
+        AddSwitch(menu, Tr("Pause the key", "Taste pausieren"), preferences.HotkeyPaused, on => preferences.HotkeyPaused = on);
 
         menu.Items.Add(new Separator());
         Add(menu, Tr("Open OpenWhisper", "OpenWhisper öffnen"), () => MainWindow.Open(Section.History));
@@ -90,5 +108,15 @@ internal static class AppMenu
         item.Click += (_, _) => action();
         to.Items.Add(item);
         return item;
+    }
+
+    /// Checkable, or a screen reader would not say whether it is on. And not
+    /// by its click: a screen reader switches without one.
+    private static void AddSwitch(ItemsControl to, string title, bool isOn, Action<bool> set)
+    {
+        var item = new MenuItem { Header = title, IsCheckable = true, IsChecked = isOn };
+        item.Checked += (_, _) => set(true);
+        item.Unchecked += (_, _) => set(false);
+        to.Items.Add(item);
     }
 }
