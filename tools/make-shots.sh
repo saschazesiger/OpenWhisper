@@ -1,12 +1,12 @@
 #!/bin/bash
 # Draws the pictures for the documentation from the real views.
 #
-#     ./tools/make-shots.sh [folder] [en|de]
+#     ./tools/make-shots.sh [folder] [en|de|"en de"]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 OUT="${1:-docs/screenshots}"
-export OPENWHISPER_LANG="${2:-en}"
+LANGUAGES="${2:-en}"
 BUILD="$(mktemp -d)"
 trap 'rm -rf "$BUILD"' EXIT
 
@@ -27,4 +27,8 @@ if [[ "${SHOTS_VIRTUAL_DISPLAY:-0}" == "1" ]]; then
     trap 'kill "$DISPLAY_ID" 2>/dev/null; rm -rf "$BUILD"' EXIT
     sleep 3
 fi
-OPENWHISPER_DEMO=1 OPENWHISPER_MOTION=1 "$SHOTS_BINARY" "$OUT"
+for LANGUAGE in $LANGUAGES; do
+    TARGET="$OUT"
+    if [[ "$LANGUAGES" == *" "* ]]; then TARGET="$OUT/$LANGUAGE"; mkdir -p "$TARGET"; fi
+    OPENWHISPER_LANG="$LANGUAGE" OPENWHISPER_DEMO=1 OPENWHISPER_MOTION=1 "$SHOTS_BINARY" "$TARGET"
+done

@@ -21,7 +21,7 @@ swiftc -swift-version 5 -parse-as-library -o "$WORK/tester" tests/e2e.swift & CO
 say -v Anna -o "$WORK/voice.aiff" "Ähm, also ich wollte, äh, kurz fragen, ob wir uns morgen um zehn Uhr treffen können. Und dann noch etwas anderes, nämlich wie wir das mit dem Budget machen wollen." \
     || say -o "$WORK/voice.aiff" "I wanted to ask whether we could meet tomorrow at ten. And there is something else about the budget."
 
-MOCK_SCENARIO=normal python3 -B litellm/mock_gemini.py --port 9931 >"$OUT/gemini.log" 2>&1 & STARTED+=($!)
+MOCK_SCENARIO=normal python3 -B litellm/mock_gemini.py --port 9931 >"$OUT/gemini.log" 2>&1 & GOOGLE=$!; STARTED+=("$GOOGLE")
 GEMINI_LIVE_BASE=ws://127.0.0.1:9931 GEMINI_API_KEY=test LITELLM_MASTER_KEY=sk-e2e \
     litellm --config litellm/config.yaml --host 127.0.0.1 --port 4031 >"$OUT/litellm.log" 2>&1 & STARTED+=($!)
 if [[ "${SHOTS_VIRTUAL_DISPLAY:-0}" == "1" ]]; then
@@ -39,8 +39,8 @@ sleep 2
 screencapture -v -V 58 -x "$OUT/film.mov" >/dev/null 2>&1 & STARTED+=($!)
 
 RESULT=0
-APP_PID="$PID" VOICE="$WORK/voice.aiff" "$WORK/tester" || RESULT=1
-kill -0 "$PID" 2>/dev/null || { echo "  FAIL  the app is not running any more"; RESULT=1; }
+APP_PID="$PID" GOOGLE_PID="$GOOGLE" DATA="$OUT/data" VOICE="$WORK/voice.aiff" "$WORK/tester" || RESULT=1
+pkill -f "mock_gemini.py --port 9931" || true
 wait "${STARTED[$((${#STARTED[@]} - 1))]}" || true
 echo; echo "--- the app"
 cp ~/Library/Logs/OpenWhisper.log "$OUT/" && cat "$OUT/OpenWhisper.log"

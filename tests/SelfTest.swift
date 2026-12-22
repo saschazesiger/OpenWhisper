@@ -182,7 +182,7 @@ enum SelfTest {
         section("Messages")
         let failures: [Dictation.Failure] = [
             .notSetUp, .microphoneNotAllowed, .microphoneAsked, .noMicrophone, .microphoneFailed("x"), .microphoneMuted,
-            .keyRefused, .relayMissing, .offline, .gemini("x"), .server(500),
+            .keyRefused, .relayMissing, .offline, .gemini("x"), .quota, .noText, .server(500),
         ]
         check(failures.allSatisfy { !FailureText($0).title.isEmpty && !FailureText($0).detail.isEmpty && !FailureText($0).button.isEmpty },
               "every failure says what to do")
