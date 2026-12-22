@@ -48,7 +48,7 @@ final class ShotsDelegate: NSObject, NSApplicationDelegate {
             connection.state = .untested
             connection.reached = []
             await capture("connection-steps" + suffix, NSSize(width: 760, height: 900), dark: dark,
-                          AnyView(ScrollView { Prerequisites().padding(30) }.background(Tone.page).withModels()))
+                          AnyView(ScrollView { Prerequisites().padding(30) }.background(Tone.page).tint(Theme.violet).withModels()))
             navigation.isSettingUp = true
             for step in SetupStep.allCases {
                 navigation.step = step

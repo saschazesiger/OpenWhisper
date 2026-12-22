@@ -9,7 +9,7 @@ language codes and interim transcripts. This file adds two routes that keep them
 Install: put this file next to config.yaml and add to that config
 
     litellm_settings:
-      callbacks: openwhisper_live.handler
+      callbacks: ["openwhisper_live.handler"]
 
 Clients sign in with a normal LiteLLM key. The Gemini key stays on the server
 (GEMINI_API_KEY or GOOGLE_API_KEY). Audio, transcripts and keys are never logged.
@@ -116,7 +116,10 @@ async def health() -> dict:
 async def live_without_upgrade() -> JSONResponse:
     """A WebSocket request lands here if a reverse proxy dropped its Upgrade header.
     Without this route it would reach LiteLLM's catch-all and return a puzzling error."""
-    message = "WebSocket needed. The reverse proxy in front of LiteLLM does not pass WebSockets on."
+    message = (
+        "This address needs a WebSocket. If OpenWhisper shows this message, "
+        "the reverse proxy in front of LiteLLM does not pass WebSockets on."
+    )
     return JSONResponse({"error": {"code": "websocket_required", "message": message}}, status_code=426)
 
 

@@ -48,7 +48,7 @@ struct SettingsPage: View {
                             Text(tr("Not connected", "Nicht verbunden")).tag(preferences.microphone)
                         }
                     }
-                    .labelsHidden().frame(maxWidth: 210)
+                    .labelsHidden().frame(maxWidth: 210, alignment: .trailing)
                 }
             }
             Card(title: tr("Result", "Ergebnis")) {

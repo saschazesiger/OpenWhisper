@@ -49,8 +49,70 @@ jobs:
           SHOTS_VIRTUAL_DISPLAY=1 ./tools/make-shots.sh "$RUNNER_TEMP/shots" de
 
       - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: ${{ runner.temp }}/apps
+          include-hidden-files: true
+
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: shots
           path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+  # The app's own network code against a real LiteLLM, with every fault the
+  # stand-in for Gemini can play.
+  network:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: litellm/requirements-test.txt
+      - run: pip install -q -r litellm/requirements-test.txt
+      - run: ./tests/network.sh
+
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: litellm/requirements-test.txt
+      - run: pip install -q -r litellm/requirements-test.txt
+      - run: python litellm/test_relay.py
+
+  # The finished app, a virtual microphone, and a sentence that has to arrive.
+  dictation:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: litellm/requirements-test.txt
+      - name: Virtual microphone
+        run: |
+          brew install --quiet blackhole-2ch switchaudio-osx
+          sudo killall coreaudiod
+          sleep 3
+          SwitchAudioSource -t input -s "BlackHole 2ch"
+          SwitchAudioSource -t output -s "BlackHole 2ch"
+      - run: pip install -q -r litellm/requirements-test.txt
+      - run: OPENWHISPER_UNIVERSAL=0 ./build.sh "$RUNNER_TEMP/apps"
+      - run: SHOTS_VIRTUAL_DISPLAY=1 ./tests/e2e.sh "$RUNNER_TEMP/apps/OpenWhisper.app" "$RUNNER_TEMP/e2e"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e
+          path: ${{ runner.temp }}/e2e
           if-no-files-found: ignore

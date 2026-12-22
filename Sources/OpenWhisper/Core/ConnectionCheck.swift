@@ -22,7 +22,8 @@ enum ConnectionProblem: Equatable {
     case certificate
     /// Something answers, but it is not LiteLLM.
     case notLiteLLM(status: Int)
-    case keyRefused
+    /// Wrong, expired, over budget, or not allowed to use the model.
+    case keyRefused(detail: String)
     case relayMissing
     case relayOutdated
     case geminiKeyMissing
@@ -46,6 +47,7 @@ enum ConnectionProblem: Equatable {
 
 enum ConnectionCheck {
     static let healthPath = "/gemini/openwhisper/health"
+    private static let livePath = "/gemini/openwhisper/live"
     /// The version of litellm/openwhisper_live.py this app needs.
     static let relayVersion = 1
 
@@ -97,13 +99,25 @@ enum ConnectionCheck {
         }
         reached(.server)
 
-        // Is it the key, or the route? The model list needs only the key.
+        // Without the extension LiteLLM's own /gemini route answers, and that
+        // refuses every key. So ask the extension something that needs no
+        // key: if it is there, the refusal was about the key.
+        let refusal = Problem(what: .keyRefused(detail: message(in: answer)))
+        let (installed, _) = try await get(server.url(livePath), key: nil)
+        if installed == 426 { throw refusal }
+        // It is not there. Say so only if the key itself is fine, because the
+        // key comes first.
         let (models, _) = try await get(server.url("/v1/models"), key: key)
-        if models == 401 || models == 403 || (models == 400 && (status == 401 || status == 400)) {
-            throw Problem(what: .keyRefused)
-        }
+        if [400, 401, 403].contains(models) { throw refusal }
         reached(.key)
         throw Problem(what: .relayMissing)
+    }
+
+    /// LiteLLM's own words, such as "Budget has been exceeded".
+    private static func message(in answer: [String: Any]?) -> String {
+        let error = answer?["error"] as? [String: Any]
+        let text = error?["message"] as? String ?? answer?["detail"] as? String ?? ""
+        return String(text.split(separator: "\n").first?.prefix(240) ?? "")
     }
 
     private static let network: URLSession = {
@@ -173,7 +187,7 @@ enum ConnectionCheck {
         switch error {
         // The key was fine a moment ago, so this is about the model.
         case .refused(let status) where status == 401 || status == 403:
-            return .keyRefused
+            return .keyRefused(detail: "")
         case .refused(let status):
             return .noWebSocket(status: status)
         case .rejected(let code, let message):

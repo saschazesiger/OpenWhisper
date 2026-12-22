@@ -1,0 +1,237 @@
+import AppKit
+
+// Uses the finished app the way a person does: presses the key, clicks the
+// bar, and looks at what arrives in a text field. Started by tests/e2e.sh,
+// which provides the app, the server and a voice.
+
+@main
+enum EndToEnd {
+    static func main() {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.regular)
+        let delegate = Tester()
+        application.delegate = delegate
+        application.run()
+    }
+}
+
+/// Notices clicks that the bar's windows let through.
+private final class Paper: NSTextView {
+    var clicks: [NSPoint] = []
+    override func mouseDown(with event: NSEvent) { clicks.append(NSEvent.mouseLocation) }
+}
+
+@MainActor
+final class Tester: NSObject, NSApplicationDelegate {
+    private let expected = "Ich wollte kurz fragen, ob wir uns morgen um zehn Uhr treffen können."
+    private let app = pid_t(ProcessInfo.processInfo.environment["APP_PID"] ?? "") ?? 0
+    private let voice = ProcessInfo.processInfo.environment["VOICE"] ?? ""
+    private var failures = 0
+    private var checks = 0
+    private var window: NSWindow!
+    private var paper: Paper!
+    private var player: Process?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let screen = NSScreen.screens[0]
+        window = NSWindow(contentRect: screen.visibleFrame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = "Test"
+        window.setFrame(screen.visibleFrame, display: true)
+        paper = Paper(frame: window.contentView!.bounds)
+        paper.isRichText = false
+        paper.isAutomaticSpellingCorrectionEnabled = false
+        paper.isAutomaticTextReplacementEnabled = false
+        paper.font = .systemFont(ofSize: 24)
+        paper.textContainerInset = NSSize(width: 40, height: 40)
+        window.contentView = paper
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(paper)
+        NSApp.mainMenu = Self.menu()
+        NSApp.activate(ignoringOtherApps: true)
+        Task {
+            await run()
+            print("\n\(checks - failures)/\(checks) checks passed")
+            exit(failures == 0 ? 0 : 1)
+        }
+    }
+
+    /// Without an Edit menu nobody would answer to Command-V.
+    private static func menu() -> NSMenu {
+        let main = NSMenu(), edit = NSMenu(title: "Edit"), item = NSMenuItem()
+        main.addItem(NSMenuItem())
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        item.submenu = edit
+        main.addItem(item)
+        return main
+    }
+
+    // ------------------------------------------------------------ the test
+
+    private func run() async {
+        await wait(1.5)
+        check(NSApp.isActive && window.isKeyWindow, "the test window has the keyboard")
+        let bar = NSPoint(x: NSScreen.screens[0].visibleFrame.midX, y: NSScreen.screens[0].visibleFrame.minY + 13)
+
+        section("Hold the key")
+        paste("Vorher")
+        speak()
+        key(true)
+        await wait(3.2)
+        // On the card, but not on the bar.
+        click(NSPoint(x: bar.x, y: bar.y + 80))
+        await wait(0.8)
+        key(false)
+        let time = await text(is: expected, within: 4)
+        check(time != nil, "the text lands in the field", paper.string)
+        print(String(format: "        %.0f ms after release, 300 of them spent by the stand-in for Gemini", (time ?? 0) * 1_000))
+        check((time ?? 9) < 1.0, "quickly")
+        check(paper.clicks.count == 1, "a click on the card reaches the app below", "\(paper.clicks)")
+        await wait(1.2)
+        check(NSPasteboard.general.string(forType: .string) == "Vorher", "the clipboard is as before",
+              NSPasteboard.general.string(forType: .string) ?? "nil")
+
+        section("Two in a row")
+        paper.string = ""
+        speak()
+        for _ in 0..<2 { key(true); await wait(2.6); key(false); await wait(0.12) }
+        check(await text(is: expected + " " + expected, within: 5) != nil, "both arrive, in order", paper.string)
+        await wait(1.5)
+
+        section("Hands free")
+        paper.string = ""
+        speak()
+        tap(); await wait(0.12); tap()
+        await wait(3)
+        check(paper.string.isEmpty, "it goes on without a finger")
+        key(true); await wait(0.08); key(false)
+        check(await text(is: expected, within: 4) != nil, "a tap ends it", paper.string)
+        await wait(1.8)
+
+        section("With the mouse")
+        paper.string = ""
+        paper.clicks = []
+        speak()
+        move(bar)
+        await wait(0.7)
+        click(bar)
+        await wait(3)
+        // The tick on the right of the bar.
+        click(NSPoint(x: bar.x + 63, y: bar.y + 13))
+        check(await text(is: expected, within: 4) != nil, "the bar starts and the tick ends", paper.string)
+        check(paper.clicks.isEmpty, "and keeps its clicks to itself", "\(paper.clicks)")
+        check(NSApp.isActive && window.isKeyWindow, "without taking the keyboard away")
+        move(NSPoint(x: 300, y: 600))
+        await wait(1.8)
+
+        section("Changing one's mind")
+        paper.string = ""
+        speak()
+        key(true); await wait(1.6)
+        press(53)
+        await wait(0.1); key(false)
+        await wait(1.6)
+        check(paper.string.isEmpty, "Escape discards", paper.string)
+        key(true); await wait(0.1); press(0, .maskCommand); await wait(0.1); key(false)
+        await wait(1.5)
+        check(paper.string.isEmpty, "a shortcut with the key is no dictation", paper.string)
+
+        section("Resources")
+        await wait(2)
+        let before = usage()
+        await wait(6)
+        let idle = (usage().cpu - before.cpu) / 6 * 100
+        print(String(format: "        idle: %.2f %% of one core, %.0f MB", idle, usage().memory))
+        check(idle < 1, "idle costs next to nothing", "\(idle)")
+        speak()
+        key(true)
+        await wait(1)
+        let start = usage()
+        await wait(3)
+        let busy = (usage().cpu - start.cpu) / 3 * 100
+        key(false)
+        print(String(format: "        dictating: %.0f %% of one core", busy))
+        check(usage().memory < 200, "memory stays small", "\(usage().memory)")
+        await wait(1.5)
+        player?.terminate()
+    }
+
+    // ------------------------------------------------------------ hands
+
+    private func key(_ down: Bool) {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: 54, keyDown: down)!
+        event.type = .flagsChanged
+        event.flags = down ? CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x10) : []
+        event.post(tap: .cghidEventTap)
+    }
+
+    private func tap() {
+        key(true)
+        usleep(70_000)
+        key(false)
+    }
+
+    private func press(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)!
+            event.flags = flags
+            event.post(tap: .cghidEventTap)
+        }
+    }
+
+    private func flipped(_ point: NSPoint) -> CGPoint { CGPoint(x: point.x, y: NSScreen.screens[0].frame.maxY - point.y) }
+
+    private func move(_ point: NSPoint) {
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: flipped(point), mouseButton: .left)?.post(tap: .cghidEventTap)
+    }
+
+    private func click(_ point: NSPoint) {
+        move(point)
+        usleep(60_000)
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: flipped(point), mouseButton: .left)?.post(tap: .cghidEventTap)
+            usleep(40_000)
+        }
+    }
+
+    private func speak() {
+        player?.terminate()
+        guard !voice.isEmpty else { return }
+        player = try? Process.run(URL(fileURLWithPath: "/usr/bin/afplay"), arguments: [voice])
+    }
+
+    private func paste(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    // ------------------------------------------------------------ eyes
+
+    private func text(is wanted: String, within limit: Double) async -> Double? {
+        let start = Date()
+        while Date().timeIntervalSince(start) < limit {
+            if paper.string.trimmingCharacters(in: .whitespacesAndNewlines) == wanted { return Date().timeIntervalSince(start) }
+            await wait(0.005)
+        }
+        return nil
+    }
+
+    private func usage() -> (cpu: Double, memory: Double) {
+        var info = rusage_info_v4()
+        _ = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(app, RUSAGE_INFO_V4, $0) }
+        }
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        let ticks = Double(info.ri_user_time + info.ri_system_time)
+        return (ticks * Double(base.numer) / Double(base.denom) / 1e9, Double(info.ri_phys_footprint) / 1_048_576)
+    }
+
+    private func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
+    private func section(_ title: String) { print("\n\(title)") }
+    private func check(_ condition: Bool, _ what: String, _ detail: String = "") {
+        checks += 1
+        if !condition { failures += 1 }
+        print(condition ? "  ok    \(what)" : "  FAIL  \(what)  [\(detail)]")
+        fflush(stdout)
+    }
+}

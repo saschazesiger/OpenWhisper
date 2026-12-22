@@ -214,10 +214,11 @@ private struct ProblemView: View {
             return (tr("The server reports error \(status)", "Der Server meldet Fehler \(status)"),
                     tr("LiteLLM is probably still starting or not running. Look at its log.",
                        "Wahrscheinlich startet LiteLLM noch oder läuft nicht. Ein Blick in sein Log hilft."), nil)
-        case .keyRefused:
+        case .keyRefused(let detail):
             return (tr("LiteLLM refuses the key", "LiteLLM lehnt den Schlüssel ab"),
                     tr("Is it complete, still valid, and allowed for the model \(GeminiLive.model)? The Google key does not belong here.",
-                       "Ist er vollständig, noch gültig und für das Modell \(GeminiLive.model) erlaubt? Der Google-Schlüssel gehört nicht hierher."), nil)
+                       "Ist er vollständig, noch gültig und für das Modell \(GeminiLive.model) erlaubt? Der Google-Schlüssel gehört nicht hierher.")
+                    + (detail.isEmpty ? "" : "\n" + tr("LiteLLM says: ", "LiteLLM sagt: ") + detail), nil)
         case .relayMissing:
             return (tr("The extension is missing", "Die Erweiterung fehlt"),
                     tr("LiteLLM runs and accepts the key, but does not know openwhisper_live.py. Do step 3 below, then restart LiteLLM.",
@@ -264,19 +265,17 @@ enum Snippets {
     static let nginx = """
     location / {
         proxy_pass http://127.0.0.1:4000;
+        proxy_set_header Host $host;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_read_timeout 900s;
-        proxy_buffering off;
     }
     """
     static let key = """
     curl https://litellm.example.com/key/generate \\
       -H "Authorization: Bearer $LITELLM_MASTER_KEY" \\
       -H "Content-Type: application/json" \\
-      -d '{"key_alias": "openwhisper", "models": ["\(GeminiLive.model)"]}'
+      -d '{"key_alias": "openwhisper", "models": ["\(GeminiLive.model)"], "key_type": "llm_api"}'
     """
 }
 
@@ -310,8 +309,8 @@ struct Prerequisites: View {
             CodeBlock(text: "GEMINI_API_KEY=…")
         }
         step(2, tr("LiteLLM Proxy, reachable from this Mac", "LiteLLM Proxy, erreichbar von diesem Mac"),
-             tr("Version \(Self.minimumVersion) or newer. A reverse proxy in front of it must pass WebSockets on. For nginx:",
-                "Version \(Self.minimumVersion) oder neuer. Ein Reverse Proxy davor muss WebSockets durchlassen. Für nginx:")) {
+             tr("Version \(Self.minimumVersion) or newer. A reverse proxy in front of it must pass WebSockets on. Caddy and Traefik do so by themselves, nginx needs this:",
+                "Version \(Self.minimumVersion) oder neuer. Ein Reverse Proxy davor muss WebSockets durchlassen. Caddy und Traefik tun das von selbst, nginx braucht das hier:")) {
             CodeBlock(text: Snippets.nginx)
         }
         step(3, tr("The small extension", "Die kleine Erweiterung"),
@@ -330,6 +329,8 @@ struct Prerequisites: View {
              tr("Best a key of its own that may use only this model. Create it in the LiteLLM admin page or like this:",
                 "Am besten ein eigener, der nur dieses Modell benutzen darf. Erstell ihn auf der Admin-Seite von LiteLLM oder so:")) {
             CodeBlock(text: Snippets.key)
+            hint(tr("LiteLLM does not count this traffic, so budgets there do not limit it. Set a spending limit in Google AI Studio.",
+                    "LiteLLM zählt diesen Verkehr nicht mit, Budgets dort begrenzen ihn also nicht. Setz ein Ausgabenlimit in Google AI Studio."))
             hint(tr("Enter it above together with the address, then check the connection.",
                     "Trag ihn oben mit der Adresse ein und prüf die Verbindung."))
         }
@@ -367,7 +368,7 @@ struct Prerequisites: View {
     }
 
     /// The oldest release litellm/test_relay.py passes on.
-    static let minimumVersion = "1.114"
+    static let minimumVersion = "1.81"
 
     private var googleButton: some View {
         Button(tr("Open Google AI Studio", "Google AI Studio öffnen")) {

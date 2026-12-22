@@ -6,7 +6,7 @@ import Foundation
 //     ./tests/run-tests.sh
 //
 // With MOCK_SERVER set to an address where LiteLLM (or litellm/mock_gemini.py
-// behind it) is running, the network scenarios run as well.
+// behind it) is running, the network scenarios run as well: tests/network.sh.
 
 nonisolated(unsafe) var failures = 0
 nonisolated(unsafe) var checks = 0
@@ -25,6 +25,14 @@ func section(_ title: String) { print("\n\(title)") }
 @main
 enum CoreTests {
     static func main() async {
+        let environment = ProcessInfo.processInfo.environment
+        if environment["NETWORK_ONLY"] == nil { logic() }
+        if let address = environment["MOCK_SERVER"] { await network(address) }
+        print("\n\(checks - failures)/\(checks) checks passed")
+        exit(failures == 0 ? 0 : 1)
+    }
+
+    static func logic() {
         words()
         tidy()
         plausibility()
@@ -35,11 +43,6 @@ enum CoreTests {
         cardLayout()
         waves()
         languages()
-        if let address = ProcessInfo.processInfo.environment["MOCK_SERVER"] {
-            await network(address)
-        }
-        print("\n\(checks - failures)/\(checks) checks passed")
-        exit(failures == 0 ? 0 : 1)
     }
 
     // ------------------------------------------------------------ words
@@ -293,6 +296,21 @@ enum CoreTests {
         section("A dictation through the server (\(scenario))")
         guard let server = ServerAddress(address) else { check(false, "address"); return }
 
+        // The check of the Connection page. Not where the first connection is
+        // the one that fails: the check would use it up.
+        if ["normal", "bad_key", "refuse_key", "not_installed"].contains(scenario) {
+            let steps = Steps()
+            let result = await ConnectionCheck.run(address: address, key: key) { steps.add($0) }
+            switch (scenario, result) {
+            case ("normal", .success(let time)):
+                check(steps.all == ConnectionStep.allCases, "the check passes all five stations (\(time) ms)", "\(steps.all)")
+            case ("bad_key", .failure(.keyRefused(let detail))): check(!detail.isEmpty, "LiteLLM says why", detail); check(steps.all == [.server], "the check names the LiteLLM key")
+            case ("refuse_key", .failure(.geminiKeyRefused)): check(true, "the check names the Gemini key")
+            case ("not_installed", .failure(.relayMissing)): check(steps.all == [.server, .key], "the check notices the missing extension")
+            default: check(false, "the check", "\(result), reached \(steps.all)")
+            }
+        }
+
         let utterance = Utterance(.init(target: .init(server: server, key: key), mode: .smart,
                                         languages: ["de-DE"], vocabulary: ["Zürich"]))
         let seen = Seen()
@@ -325,7 +343,7 @@ enum CoreTests {
                 check(outcome.doubt == nil && Words.count(outcome.text) >= 5, "the text survives the failure")
                 check(seen.links.contains(.interrupted), "and the interruption was reported")
                 check(seen.neverShrank, "without the card jumping back")
-            case "refuse_key", "bad_key":
+            case "refuse_key", "bad_key", "not_installed":
                 check(false, "a refused key must not produce text")
             default:
                 check(outcome.doubt == nil && Words.count(outcome.text) >= 5, "text arrives")
@@ -335,9 +353,15 @@ enum CoreTests {
             }
         } catch {
             print("        error: \(error)")
-            check(scenario == "refuse_key" || scenario == "bad_key", "no error expected")
+            check(["refuse_key", "bad_key", "not_installed"].contains(scenario), "an error is right here")
             check(seen.fatal != nil || error is LiveError, "the reason is known")
         }
+    }
+
+    final class Steps: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var all: [ConnectionStep] = []
+        func add(_ step: ConnectionStep) { lock.lock(); all.append(step); lock.unlock() }
     }
 
     final class Seen: @unchecked Sendable {

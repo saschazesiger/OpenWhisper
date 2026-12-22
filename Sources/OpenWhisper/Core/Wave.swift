@@ -67,11 +67,11 @@ struct WaveMotion {
         let middle = Double(count - 1) / 2
         for index in 0..<count {
             let distance = abs(Double(index) - middle) / max(1, middle)
-            let envelope = exp(-distance * distance * 2.4)
+            let envelope = exp(-distance * distance * 1.7)
             let i = Double(index)
-            let ripple = 0.62 + 0.38 * sin(time * (7.3 + i.truncatingRemainder(dividingBy: 3) * 1.9) + i * 1.7)
+            let ripple = 0.6 + 0.4 * sin(time * (7.3 + i.truncatingRemainder(dividingBy: 3) * 1.9) + i * 1.7)
                 * cos(time * 3.1 - i * 0.9)
-            let target = max(0.02, energy * envelope * ripple * 1.15)
+            let target = max(0.02, energy * envelope * ripple * 1.55)
             heights[index] += (min(1, target) - heights[index]) * (1 - exp(-delta * 22))
         }
     }

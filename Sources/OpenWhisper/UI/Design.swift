@@ -146,6 +146,32 @@ struct CopyButton: View {
     }
 }
 
+/// The same without words, for tight places.
+struct CopyIcon: View {
+    var text: String
+    @State private var isDone = false
+    @State private var isHot = false
+
+    var body: some View {
+        Button {
+            Inserter.copy(text)
+            withAnimation(Motion.word) { isDone = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { withAnimation(Motion.word) { isDone = false } }
+        } label: {
+            Image(systemName: isDone ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(isDone ? AnyShapeStyle(Theme.mint) : AnyShapeStyle(isHot ? .primary : .secondary))
+                .frame(width: 27, height: 27)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(isHot ? 0.10 : 0)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHot = $0 }
+        .help(tr("Copy", "Kopieren"))
+        .accessibilityLabel(isDone ? tr("Copied", "Kopiert") : tr("Copy", "Kopieren"))
+    }
+}
+
 // ---------------------------------------------------------------- Bits
 
 struct KeyCap: View {
@@ -167,15 +193,14 @@ struct CodeBlock: View {
     var text: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(text)
-                .font(.system(size: 11.5, design: .monospaced))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-            HStack { Spacer(); CopyButton(text: text) }.padding([.trailing, .bottom], 8)
-        }
+        Text(text)
+            .font(.system(size: 11.5, design: .monospaced))
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .padding(.trailing, 34)
+            .overlay(alignment: .topTrailing) { CopyIcon(text: text).padding(6) }
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.045)))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Tone.line.opacity(0.6), lineWidth: 1))
     }
