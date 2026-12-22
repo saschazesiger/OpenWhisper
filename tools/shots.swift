@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-// Draws the real windows with the data from Demo.swift into pictures. No
-// screen recording, no cropping by hand. See tools/make-shots.sh.
+// Opens the real windows with the data from Demo.swift and photographs them.
+// Needs the permission for screen recording. See tools/make-shots.sh.
 
 @main
 enum Shots {
@@ -47,7 +47,7 @@ final class ShotsDelegate: NSObject, NSApplicationDelegate {
             await capture("connection-problem" + suffix, window, dark: dark, AnyView(RootView().withModels()))
             connection.state = .untested
             connection.reached = []
-            await capture("connection-steps" + suffix, NSSize(width: 760, height: 1_500), dark: dark,
+            await capture("connection-steps" + suffix, NSSize(width: 760, height: 900), dark: dark,
                           AnyView(ScrollView { Prerequisites().padding(30) }.background(Tone.page).withModels()))
             navigation.isSettingUp = true
             for step in SetupStep.allCases {
@@ -93,23 +93,16 @@ final class ShotsDelegate: NSObject, NSApplicationDelegate {
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentView = NSHostingView(rootView: view)
-        // Far away from any screen, but key and active, so that the controls
-        // are drawn in their normal colours.
-        window.setFrameOrigin(NSPoint(x: -6_000, y: -6_000))
+        window.setFrameOrigin(NSPoint(x: 40, y: 30))
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
-        window.displayIfNeeded()
-        guard let content = chrome ? window.contentView?.superview ?? window.contentView : window.contentView else { return }
-        // Twice the size, whatever the screen of this machine can do.
-        let scale = 2
-        guard let picture = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(content.bounds.width) * scale,
-                                             pixelsHigh: Int(content.bounds.height) * scale, bitsPerSample: 8, samplesPerPixel: 4,
-                                             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
-        else { return }
-        picture.size = content.bounds.size
-        content.cacheDisplay(in: content.bounds, to: picture)
-        try? picture.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent("\(name).png"))
+        let camera = Process()
+        camera.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        camera.arguments = ["-x", "-o", "-l\(window.windowNumber)", output.appendingPathComponent("\(name).png").path]
+        try? camera.run()
+        // Not waitUntilExit: the animation has to go on meanwhile.
+        while camera.isRunning { try? await Task.sleep(nanoseconds: 20_000_000) }
         print("drew \(name)")
         window.orderOut(nil)
     }

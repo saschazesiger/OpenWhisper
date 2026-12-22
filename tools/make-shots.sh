@@ -18,4 +18,13 @@ if [[ ! -x "${SHOTS_BINARY:-}" ]]; then
     swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos13.0" \
         -o "$SHOTS_BINARY" "${SOURCES[@]}" tools/shots.swift
 fi
-OPENWHISPER_DEMO=1 "$SHOTS_BINARY" "$OUT"
+
+# Sharp pictures need a screen with double density. Where there is none, as on
+# a build machine, a virtual one is plugged in for the time being.
+if [[ "${SHOTS_VIRTUAL_DISPLAY:-0}" == "1" ]]; then
+    clang -fobjc-arc -framework Cocoa -o "$BUILD/display" tools/virtual-display.m
+    "$BUILD/display" & DISPLAY_ID=$!
+    trap 'kill "$DISPLAY_ID" 2>/dev/null; rm -rf "$BUILD"' EXIT
+    sleep 3
+fi
+OPENWHISPER_DEMO=1 OPENWHISPER_MOTION=1 "$SHOTS_BINARY" "$OUT"

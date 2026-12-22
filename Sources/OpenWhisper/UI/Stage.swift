@@ -286,14 +286,14 @@ struct StageView: View {
 
     @EnvironmentObject var dictation: Dictation
     @EnvironmentObject var preferences: Preferences
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.wantsCalm) private var isCalm
 
     var body: some View {
         VStack(spacing: 11) {
             Spacer(minLength: 0)
             if showsCard {
                 LiveCard(phase: dictation.phase, link: dictation.link, startedAt: dictation.startedAt)
-                    .transition(reduceMotion ? .opacity : .asymmetric(
+                    .transition(isCalm ? .opacity : .asymmetric(
                         insertion: .blurIn(scale: 0.72, offset: 34, blur: 10, anchor: .bottom),
                         removal: .blurIn(scale: 0.42, offset: 46, blur: 12, anchor: .bottom)))
             }
@@ -301,8 +301,9 @@ struct StageView: View {
         }
         .padding(.bottom, 9)
         .frame(width: Stage.size.width, height: Stage.size.height, alignment: .bottom)
-        .animation(reduceMotion ? Motion.still : Motion.morph, value: showsCard)
+        .animation(isCalm ? Motion.still : Motion.morph, value: showsCard)
         .coordinateSpace(name: "stage")
+        .environment(\.isCalm, isCalm)
         .environment(\.colorScheme, .dark)
         .onPreferenceChange(ZonesKey.self) { zones in
             MainActor.assumeIsolated { onZones(zones) }

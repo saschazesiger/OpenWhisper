@@ -8,7 +8,7 @@ struct Bar: View {
     @EnvironmentObject var dictation: Dictation
     @EnvironmentObject var preferences: Preferences
     @EnvironmentObject var stage: StageModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isCalm) private var isCalm
 
     /// What the bar looks like. Phases that look the same are the same here.
     private enum Look: Equatable {
@@ -41,7 +41,7 @@ struct Bar: View {
                 GlassBackground(shape: Capsule(style: .continuous), tint: look == .line ? 0.62 : 0.84)
                     .shadow(color: .black.opacity(look == .line ? 0.22 : 0.38), radius: look == .line ? 4 : 14, y: look == .line ? 1 : 6)
                 if look == .voice || look == .handsFree {
-                    if reduceMotion {
+                    if isCalm {
                         Capsule().strokeBorder(Theme.voice, lineWidth: 1.4)
                     } else {
                         LightRing(radius: 30, fixedLevel: stage.fixedLevel).transition(.opacity)
@@ -52,7 +52,7 @@ struct Bar: View {
         .modifier(BarTouch(look: touchKind(look)))
         .scaleEffect(look == .hidden ? 0.4 : 1, anchor: .bottom)
         .opacity(look == .hidden ? 0 : (look == .line && preferences.hotkeyPaused ? 0.45 : 1))
-        .animation(reduceMotion ? Motion.still : Motion.morph, value: look)
+        .animation(isCalm ? Motion.still : Motion.morph, value: look)
     }
 
     // ------------------------------------------------------------ content

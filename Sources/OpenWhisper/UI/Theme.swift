@@ -32,6 +32,18 @@ enum Motion {
     static let still = Animation.easeOut(duration: 0.12)
 }
 
+/// "Reduce motion" in the system settings. Then things fade, and nothing
+/// moves but the voice itself.
+extension EnvironmentValues {
+    private struct CalmKey: EnvironmentKey { static let defaultValue = false }
+    var isCalm: Bool { get { self[CalmKey.self] } set { self[CalmKey.self] = newValue } }
+
+    var wantsCalm: Bool {
+        // Build machines have it switched on, and would only ever show half.
+        accessibilityReduceMotion && ProcessInfo.processInfo.environment["OPENWHISPER_MOTION"] == nil
+    }
+}
+
 /// The blur behind the bar and the card, always dark.
 struct Glass: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .hudWindow

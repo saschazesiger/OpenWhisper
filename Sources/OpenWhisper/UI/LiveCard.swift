@@ -11,7 +11,7 @@ struct LiveCard: View {
 
     @EnvironmentObject var preferences: Preferences
     @EnvironmentObject var stage: StageModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isCalm) private var isCalm
 
     static let width: CGFloat = 480
     private let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -33,15 +33,15 @@ struct LiveCard: View {
         .background {
             ZStack {
                 GlassBackground(shape: shape)
-                    .shadow(color: .black.opacity(0.42), radius: 26, y: 12)
-                if isAlive, !reduceMotion {
+                    .shadow(color: .black.opacity(0.30), radius: 24, y: 10)
+                if isAlive, !isCalm {
                     Aurora(fixedLevel: stage.fixedLevel).clipShape(shape).transition(.opacity)
                     LightRing(radius: 24, width: 1.1, speed: 0.16, fixedLevel: stage.fixedLevel.map { $0 * 0.7 })
                         .transition(.opacity)
                 }
             }
         }
-        .animation(reduceMotion ? Motion.still : Motion.morph, value: phase)
+        .animation(isCalm ? Motion.still : Motion.morph, value: phase)
         .accessibilityElement(children: .contain)
     }
 
@@ -51,7 +51,7 @@ struct LiveCard: View {
 
     private var header: some View {
         HStack(spacing: 7) {
-            StateDot(color: tone.color, pulses: phase.isListening && !reduceMotion)
+            StateDot(color: tone.color, pulses: phase.isListening && !isCalm)
             Text(tone.text)
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(tone.color.opacity(0.95))
@@ -141,7 +141,7 @@ private struct Clock: View {
 private struct LiveWords: View {
     @ObservedObject var live: LiveText
     var isFinishing: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isCalm) private var isCalm
 
     private static let metrics = CardLayout.Metrics(
         width: Double(LiveCard.width - 42), lineHeight: 25, space: WordRuler.space, paragraph: 9)
@@ -162,7 +162,7 @@ private struct LiveWords: View {
             ZStack(alignment: .topLeading) {
                 ForEach(layout.shown(visible: visible, lineHeight: Self.metrics.lineHeight)) { item in
                     WordView(item: item, isFresh: !live.isFinal && item.age < 3, isPolished: live.polished.contains(item.id))
-                        .transition(reduceMotion ? .opacity : .asymmetric(
+                        .transition(isCalm ? .opacity : .asymmetric(
                             insertion: .blurIn(scale: 0.86, offset: 7, blur: 5, anchor: .bottomLeading),
                             removal: .blurIn(scale: 0.7, offset: -5, blur: 7)))
                         .offset(x: item.x, y: item.y)
@@ -173,13 +173,13 @@ private struct LiveWords: View {
         .frame(width: Self.metrics.width, height: visible, alignment: .topLeading)
         .overlay {
             // Sweeps over the letters only, not over the space between them.
-            if isFinishing, !reduceMotion {
+            if isFinishing, !isCalm {
                 Shine().blendMode(.sourceAtop).transition(.opacity)
             }
         }
         .compositingGroup()
         .mask(fade(isScrolled: scroll > 0))
-        .animation(reduceMotion ? Motion.still : Motion.word, value: layout)
+        .animation(isCalm ? Motion.still : Motion.word, value: layout)
         .animation(Motion.soft, value: isFinishing)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(live.words.map(\.text).joined(separator: " "))

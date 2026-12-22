@@ -46,7 +46,7 @@ jobs:
 
       - name: Draw every view
         run: |
-          ./tools/make-shots.sh "$RUNNER_TEMP/shots" de
+          SHOTS_VIRTUAL_DISPLAY=1 ./tools/make-shots.sh "$RUNNER_TEMP/shots" de
 
       - uses: actions/upload-artifact@v4
         if: always()

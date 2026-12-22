@@ -15,15 +15,24 @@ private final class WaveState {
 struct WaveBars: View {
     enum Source { case voice, thinking, level(Double) }
 
-    var source: Source
-    var count = 17
-    var barWidth: CGFloat = 2.6
-    var gap: CGFloat = 2.8
-    var height: CGFloat = 22
+    private let source: Source
+    private let count: Int
+    private let barWidth: CGFloat
+    private let gap: CGFloat
+    private let height: CGFloat
 
-    @State private var state: WaveState?
+    @State private var state: WaveState
 
-    var width: CGFloat { CGFloat(count) * (barWidth + gap) - gap }
+    init(source: Source, count: Int = 17, barWidth: CGFloat = 2.6, gap: CGFloat = 2.8, height: CGFloat = 22) {
+        self.source = source
+        self.count = count
+        self.barWidth = barWidth
+        self.gap = gap
+        self.height = height
+        _state = State(initialValue: WaveState(count))
+    }
+
+    private var width: CGFloat { CGFloat(count) * (barWidth + gap) - gap }
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 60)) { timeline in
@@ -32,12 +41,10 @@ struct WaveBars: View {
             }
         }
         .frame(width: width, height: height)
-        .onAppear { if state == nil { state = WaveState(count) } }
         .accessibilityHidden(true)
     }
 
     private func draw(_ context: GraphicsContext, _ size: CGSize, _ time: Double) {
-        guard let state else { return }
         let delta = min(0.05, time - (state.last ?? time))
         state.last = time
         var level = 0.0
