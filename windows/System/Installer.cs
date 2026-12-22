@@ -6,6 +6,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32;
 using static OpenWhisper.Strings;
 
@@ -44,7 +45,11 @@ internal static class Installer
         {
             // What an update could not delete while the old one was running.
             Win32.DeleteFileW(Fresh);
-            Win32.DeleteFileW(Old);
+            // Windows, or a virus scanner, may hold on to it a while longer.
+            Task.Run(async () =>
+            {
+                for (var attempt = 0; attempt < 30 && !Win32.DeleteFileW(Old) && File.Exists(Old); attempt++) await Task.Delay(500);
+            });
             if (InstalledVersion() != Runtime.Version) Register();
             return false;
         }
