@@ -1,0 +1,19 @@
+# Minimal LiteLLM config for OpenWhisper. Keep openwhisper_live.py next to this file.
+
+litellm_settings:
+  # Adds /gemini/openwhisper/health and /gemini/openwhisper/live.
+  # You already have callbacks? Use a list: ["your_callback", "openwhisper_live.handler"]
+  callbacks: ["openwhisper_live.handler"]
+
+model_list:
+  # Not needed by the relay itself. It makes the model selectable when you create a
+  # key in the LiteLLM admin page.
+  - model_name: gemini-transcribe-live-1
+    litellm_params:
+      model: gemini/gemini-transcribe-live-1
+      api_key: os.environ/GEMINI_API_KEY
+    model_info:
+      mode: realtime
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
