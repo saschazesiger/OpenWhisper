@@ -262,7 +262,12 @@ final class KeyListener: @unchecked Sendable {
 
     private func report(_ action: KeyGesture.Action) {
         guard action != .none else { return }
-        DispatchQueue.main.async { MainActor.assumeIsolated { self.onAction?(action) } }
+        let asked = now
+        DispatchQueue.main.async {
+            let waited = (self.now - asked) * 1_000
+            if waited > 50 { Log.write(String(format: "the main thread was busy for %.0f ms", waited)) }
+            MainActor.assumeIsolated { self.onAction?(action) }
+        }
     }
 
     // ------------------------------------------------------------ events
